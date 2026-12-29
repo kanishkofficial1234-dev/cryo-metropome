@@ -671,16 +671,20 @@
       if (state.level === 3 && state.unlockedLevel < 4) state.unlockedLevel = 4;
       if (state.level === 4 && state.unlockedLevel < 5) state.unlockedLevel = 5;
 
-      completeTitle.textContent =
-        state.level === 5 ? "CRYO METRONOME MASTERED!" : `LEVEL ${state.level} COMPLETE`;
+      const isFinalVictory = state.level === 5;
+      completeTitle.textContent = isFinalVictory
+        ? "VICTORY! ALL 5 LEVELS COMPLETE"
+        : `LEVEL ${state.level} COMPLETE`;
       const p1Status = state.lane1Synced ? "SYNCED ✓" : "PENDING";
       const p2Status = state.lane2Synced ? "SYNCED ✓" : "PENDING";
-      completeStats.textContent = `P1: ${p1Status} · P2: ${p2Status} · Valves: ${state.frostValve.activatedCount}/${state.requiredValves} · Score: ${state.score}`;
+      completeStats.textContent = isFinalVictory
+        ? `Cryogenic core stabilized across all 5 vaults! · P1: ${p1Status} · P2: ${p2Status} · Final Score: ${state.score}`
+        : `P1: ${p1Status} · P2: ${p2Status} · Valves: ${state.frostValve.activatedCount}/${state.requiredValves} · Score: ${state.score}`;
 
       if (state.level < 5) {
         nextLevelBtn.textContent = `CONTINUE TO LEVEL ${state.level + 1}`;
       } else {
-        nextLevelBtn.textContent = "PLAY LEVEL 1";
+        nextLevelBtn.textContent = "PLAY AGAIN FROM LEVEL 1";
       }
     }
   }
@@ -1561,6 +1565,16 @@
         const inExitY = pl.y + pl.height * 0.5 >= ex.y && pl.y - pl.height * 0.5 <= ex.y + ex.height;
         if (inExitX && inExitY) {
           state.score += 300;
+          state.frostValve.activationFlash = 1;
+          spawnSparks(ex.x, ex.y + ex.height * 0.5, 36);
+          if (state.level === 5) {
+            spawnSparks(state.width * 0.5, getFloorY() * 0.52, 42);
+            state.ripples.push({
+              radius: 28,
+              maxRadius: Math.max(state.width, state.height) * 0.65,
+              alpha: 1,
+            });
+          }
           updateHUD();
           setMode(GAME_STATES.COMPLETE);
         }
