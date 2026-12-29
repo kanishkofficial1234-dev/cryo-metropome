@@ -93,6 +93,23 @@
     floatingTexts: [],
     shakeTime: 0,
     shakeMagnitude: 0,
+    // Frost-Valve & Metronome Alignment System
+    frostValve: {
+      notches: 5,
+      targetNotch: 2, // 0..4
+      targetX: 400,
+      targetAngle: 0, // radians
+      angleTolerance: 0.24,
+      pivotTolerance: 42,
+      pivotAligned: false,
+      angleAligned: false,
+      aligned: false,
+      charge: 0, // 0..1
+      activationFlash: 0,
+      wheelAngle: 0,
+      activatedCount: 0,
+      cooldown: 0,
+    },
   };
 
   // Layout ratios derived from viewport dimensions
@@ -118,6 +135,31 @@
     );
     state.pendulum.length = Math.min(state.height * 0.48, Math.max(150, floorY - state.track.y - 52));
     syncPendulumBob();
+    updateFrostValveTargetX();
+  }
+
+  function getNotchX(notchIndex) {
+    const fv = state.frostValve;
+    const t = fv.notches > 1 ? notchIndex / (fv.notches - 1) : 0.5;
+    return state.track.left + t * (state.track.right - state.track.left);
+  }
+
+  function updateFrostValveTargetX() {
+    state.frostValve.targetX = getNotchX(state.frostValve.targetNotch);
+  }
+
+  function nextFrostValveTarget() {
+    const fv = state.frostValve;
+    let nextNotch = Math.floor(Math.random() * fv.notches);
+    if (nextNotch === fv.targetNotch) {
+      nextNotch = (nextNotch + 1) % fv.notches;
+    }
+    fv.targetNotch = nextNotch;
+    updateFrostValveTargetX();
+    // Pick a gentle reachable target angle between -0.55 and +0.55 rad
+    const angleChoices = [-0.45, -0.22, 0, 0.22, 0.45];
+    fv.targetAngle = angleChoices[Math.floor(Math.random() * angleChoices.length)];
+    fv.charge = 0;
   }
 
   function clamp(value, min, max) {
@@ -223,6 +265,14 @@
     state.pendulum.draggingPivot = false;
     state.pendulum.hitFlash = 0;
     syncPendulumBob();
+
+    state.frostValve.targetNotch = 2;
+    state.frostValve.targetAngle = 0;
+    state.frostValve.charge = 0;
+    state.frostValve.activationFlash = 0;
+    state.frostValve.activatedCount = 0;
+    state.frostValve.cooldown = 0;
+    updateFrostValveTargetX();
 
     updateHUD();
     setMode(GAME_STATES.PLAYING);
@@ -557,6 +607,50 @@
           state.floatingTexts.splice(i, 1);
         }
       }
+
+      // --- Frost-Valve & Metronome Alignment Check ---
+      const fv = state.frostValve;
+      fv.activationFlash = Math.max(0, fv.activationFlash - dt * 1.4);
+      fv.cooldown = Math.max(0, fv.cooldown - dt);
+
+      const pivotDiff = Math.abs(p.pivotX - fv.targetX);
+      const angleDiff = Math.abs(p.angle - fv.targetAngle);
+
+      fv.pivotAligned = pivotDiff <= fv.pivotTolerance;
+      fv.angleAligned = angleDiff <= fv.angleTolerance;
+      fv.aligned = fv.pivotAligned && fv.angleAligned;
+
+      if (fv.aligned && fv.cooldown <= 0) {
+        fv.charge = Math.min(1, fv.charge + dt * 1.35);
+        fv.wheelAngle += dt * 3.8;
+
+        if (fv.charge >= 1) {
+          // Trigger Frost-Valve activation!
+          fv.activationFlash = 1;
+          fv.activatedCount += 1;
+          fv.cooldown = 0.6;
+          state.score += 150;
+          state.vaultTemp = Math.max(-220, state.vaultTemp - 2);
+          state.shakeTime = 0.22;
+          state.shakeMagnitude = 6;
+
+          const vx = fv.targetX;
+          const vy = state.height * 0.44;
+          spawnSparks(vx, vy, 28);
+          spawnSparks(p.bobX, p.bobY, 16);
+          state.ripples.push({
+            radius: 24,
+            maxRadius: Math.min(state.width, state.height) * 0.42,
+            alpha: 0.95,
+          });
+          spawnFloatingText(vx, vy - 56, "VALVE ACTIVATED! +150", "#34d399");
+          updateHUD();
+          nextFrostValveTarget();
+        }
+      } else {
+        fv.charge = Math.max(0, fv.charge - dt * 0.7);
+        fv.wheelAngle += dt * 0.25;
+      }
     }
   }
 
@@ -849,6 +943,29 @@
     ctx.fillRect(left - 18, y - 12, 6, 24);
     ctx.fillRect(right + 12, y - 12, 6, 24);
 
+    // Adjustable Frost-Valve rail notch markers
+    const fv = state.frostValve;
+    for (let i = 0; i < fv.notches; i++) {
+      const nx = getNotchX(i);
+      const isTarget = i === fv.targetNotch;
+      ctx.fillStyle = isTarget
+        ? fv.pivotAligned
+          ? "#34d399"
+          : "#fb923c"
+        : "rgba(125, 211, 252, 0.35)";
+      ctx.beginPath();
+      ctx.arc(nx, y, isTarget ? 7 : 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (isTarget) {
+        ctx.strokeStyle = fv.pivotAligned ? "#6ee7b7" : "#fdba74";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(nx, y, 13, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
     // Subtle swing arc boundary guide
     ctx.save();
     ctx.strokeStyle = "rgba(103, 232, 249, 0.14)";
@@ -1008,6 +1125,118 @@
     }
   }
 
+  function drawFrostValve() {
+    const fv = state.frostValve;
+    const p = state.pendulum;
+    const cx = fv.targetX;
+    const cy = state.height * 0.44;
+    const radius = Math.min(54, state.width * 0.065);
+
+    // Full-screen subtle frost activation pulse
+    if (fv.activationFlash > 0.02) {
+      const screenGlow = ctx.createRadialGradient(
+        cx,
+        cy,
+        radius * 0.5,
+        cx,
+        cy,
+        Math.max(state.width, state.height) * 0.65
+      );
+      screenGlow.addColorStop(0, `rgba(52, 211, 153, ${fv.activationFlash * 0.32})`);
+      screenGlow.addColorStop(0.5, `rgba(103, 232, 249, ${fv.activationFlash * 0.16})`);
+      screenGlow.addColorStop(1, "rgba(103, 232, 249, 0)");
+      ctx.fillStyle = screenGlow;
+      ctx.fillRect(0, 0, state.width, state.height);
+    }
+
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    // Outer backing ring
+    ctx.fillStyle = "rgba(4, 18, 30, 0.78)";
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Target sweet-spot arc (bottom-centered around targetAngle)
+    const arcBase = Math.PI * 0.5 - fv.targetAngle;
+    ctx.strokeStyle = fv.angleAligned ? "#34d399" : "#fb923c";
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius - 5, arcBase - fv.angleTolerance, arcBase + fv.angleTolerance);
+    ctx.stroke();
+
+    // Outer border
+    ctx.strokeStyle = fv.aligned
+      ? "#34d399"
+      : fv.pivotAligned || fv.angleAligned
+        ? "#fbbf24"
+        : "#f87171";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Rotating valve spokes
+    ctx.save();
+    ctx.rotate(fv.wheelAngle);
+    ctx.strokeStyle = fv.aligned ? "rgba(110, 231, 183, 0.65)" : "rgba(125, 211, 252, 0.25)";
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 10, Math.sin(a) * 10);
+      ctx.lineTo(Math.cos(a) * (radius - 14), Math.sin(a) * (radius - 14));
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Live pendulum angle needle
+    const needleAngle = Math.PI * 0.5 - p.angle;
+    ctx.strokeStyle = "#e0f2fe";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(needleAngle) * (radius - 8), Math.sin(needleAngle) * (radius - 8));
+    ctx.stroke();
+
+    // Activation charge progress ring
+    if (fv.charge > 0.01) {
+      ctx.strokeStyle = "#6ee7b7";
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius + 8, -Math.PI / 2, -Math.PI / 2 + fv.charge * Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Center cap
+    ctx.fillStyle = fv.aligned ? "#34d399" : "#f87171";
+    ctx.beginPath();
+    ctx.arc(0, 0, 7, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Alignment status badge below valve
+    let label = "OFF-TARGET";
+    let labelColor = "#f87171";
+    if (fv.aligned) {
+      label = "ALIGNED";
+      labelColor = "#34d399";
+    } else if (!fv.pivotAligned) {
+      label = p.pivotX < fv.targetX ? "SHIFT ►" : "◄ SHIFT";
+      labelColor = "#fb923c";
+    } else if (!fv.angleAligned) {
+      label = "SYNC SWING";
+      labelColor = "#fbbf24";
+    }
+
+    ctx.font = "bold 11px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = labelColor;
+    ctx.fillText(label, 0, radius + 24);
+
+    ctx.restore();
+  }
+
   function render() {
     const { width: w, height: h } = state;
     const floorY = getFloorY();
@@ -1026,6 +1255,7 @@
     drawIcicles(h);
 
     if (state.mode !== GAME_STATES.MENU) {
+      drawFrostValve();
       drawPendulumSystem();
       drawPlayer();
       drawEffects();
