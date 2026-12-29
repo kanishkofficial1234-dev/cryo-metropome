@@ -541,9 +541,10 @@
     if (newMode === GAME_STATES.COMPLETE) {
       if (state.level === 1 && state.unlockedLevel < 2) state.unlockedLevel = 2;
       if (state.level === 2 && state.unlockedLevel < 3) state.unlockedLevel = 3;
+      if (state.level === 3 && state.unlockedLevel < 4) state.unlockedLevel = 4;
 
       completeTitle.textContent =
-        state.level === 3 ? "VAULT MASTERED!" : `LEVEL ${state.level} COMPLETE`;
+        state.level === 4 ? "ALL VAULTS MASTERED!" : `LEVEL ${state.level} COMPLETE`;
       const p1Status = state.lane1Synced ? "SYNCED ✓" : "PENDING";
       const p2Status = state.lane2Synced ? "SYNCED ✓" : "PENDING";
       completeStats.textContent = `P1: ${p1Status} · P2: ${p2Status} · Valves: ${state.frostValve.activatedCount}/${state.requiredValves} · Score: ${state.score}`;
@@ -552,6 +553,8 @@
         nextLevelBtn.textContent = "CONTINUE TO LEVEL 2";
       } else if (state.level === 2) {
         nextLevelBtn.textContent = "CONTINUE TO LEVEL 3";
+      } else if (state.level === 3) {
+        nextLevelBtn.textContent = "CONTINUE TO LEVEL 4";
       } else {
         nextLevelBtn.textContent = "PLAY LEVEL 1";
       }
@@ -560,12 +563,12 @@
 
   function startLevel(levelNum = 1) {
     state.level = levelNum;
-    state.requiredValves = levelNum === 1 ? 1 : levelNum === 2 ? 3 : 4;
+    state.requiredValves = levelNum === 1 ? 1 : levelNum === 2 ? 3 : levelNum === 3 ? 4 : 5;
     if (levelNum === 1) {
       state.score = 0;
     }
-    state.vaultTemp = levelNum === 1 ? -196 : levelNum === 2 ? -202 : -210;
-    state.bpm = levelNum === 1 ? 96 : levelNum === 2 ? 118 : 132;
+    state.vaultTemp = levelNum === 1 ? -196 : levelNum === 2 ? -202 : levelNum === 3 ? -210 : -216;
+    state.bpm = levelNum === 1 ? 96 : levelNum === 2 ? 118 : levelNum === 3 ? 132 : 144;
     state.beatPhase = 0;
     state.pulseFlash = 0;
     state.ripples = [];
@@ -583,10 +586,15 @@
     state.player.hitFlash = 0;
     state.platformSyncPhase = 0;
     state.platformSyncActive = false;
+    state.lane1Phase = 0;
+    state.lane2Phase = 0;
+    state.lane1Active = false;
+    state.lane2Active = false;
     state.lane1Synced = false;
     state.lane2Synced = false;
     initPlatforms();
     updateExitPosition();
+    initFrostCracks();
 
     state.pendulum.pivotX = state.width * 0.5;
     state.pendulum.pivotVx = 0;
@@ -720,7 +728,7 @@
   }
 
   nextLevelBtn.addEventListener("click", () => {
-    const next = state.level < 3 ? state.level + 1 : 1;
+    const next = state.level < 4 ? state.level + 1 : 1;
     beginLevelTransition(next);
   });
   replayLevelBtn.addEventListener("click", () => startLevel(state.level));
