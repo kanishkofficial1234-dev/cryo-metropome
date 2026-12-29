@@ -2,6 +2,91 @@
   "use strict";
 
   // ---------------------------------------------------------------------------
+  // Lightweight Web Audio API Sound Effects (zero external dependencies)
+  // ---------------------------------------------------------------------------
+  let audioCtx = null;
+  function playSound(type) {
+    try {
+      if (!audioCtx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        audioCtx = new AudioCtx();
+      }
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume();
+      }
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+
+      if (type === "jump") {
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(240, now);
+        osc.frequency.exponentialRampToValueAtTime(520, now + 0.11);
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+        osc.start(now);
+        osc.stop(now + 0.12);
+      } else if (type === "pulse") {
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(320, now + 0.14);
+        gain.gain.setValueAtTime(0.07, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+        osc.start(now);
+        osc.stop(now + 0.15);
+      } else if (type === "valve" || type === "sync") {
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(440, now);
+        osc.frequency.setValueAtTime(660, now + 0.08);
+        osc.frequency.setValueAtTime(880, now + 0.16);
+        gain.gain.setValueAtTime(0.09, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+        osc.start(now);
+        osc.stop(now + 0.3);
+      } else if (type === "emp") {
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(140, now);
+        osc.frequency.exponentialRampToValueAtTime(55, now + 0.25);
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+        osc.start(now);
+        osc.stop(now + 0.26);
+      } else if (type === "hit") {
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(180, now);
+        osc.frequency.exponentialRampToValueAtTime(90, now + 0.1);
+        gain.gain.setValueAtTime(0.09, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+        osc.start(now);
+        osc.stop(now + 0.11);
+      } else if (type === "fail") {
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(220, now);
+        osc.frequency.exponentialRampToValueAtTime(65, now + 0.38);
+        gain.gain.setValueAtTime(0.1, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+        osc.start(now);
+        osc.stop(now + 0.4);
+      } else if (type === "win") {
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(523.25, now);
+        osc.frequency.setValueAtTime(659.25, now + 0.12);
+        osc.frequency.setValueAtTime(783.99, now + 0.24);
+        osc.frequency.setValueAtTime(1046.5, now + 0.36);
+        gain.gain.setValueAtTime(0.1, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+        osc.start(now);
+        osc.stop(now + 0.55);
+      }
+    } catch (_) {
+      // Ignore audio errors if blocked by browser policy
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Canvas & Rendering Context
   // ---------------------------------------------------------------------------
   const canvas = document.getElementById("gameCanvas");
@@ -816,6 +901,7 @@
 
   function triggerPulse() {
     if (state.mode !== GAME_STATES.PLAYING) return;
+    playSound("pulse");
     state.pulseFlash = 1;
     state.score += 10;
     state.ripples.push({
@@ -1130,6 +1216,7 @@
         if (emp.state !== "active") {
           emp.state = "active";
           emp.flash = 1;
+          playSound("emp");
           // Temporarily lock the most recently used switch
           state.lockedSwitch = state.lastUsedSwitch;
           state.lockTimer = emp.lockDuration;
@@ -1189,6 +1276,7 @@
         pl.vy = pl.jumpVelocity;
         pl.grounded = false;
         pl.onPlatformId = null;
+        playSound("jump");
       }
 
       // --- Metronome-Synchronized Moving Platform Lanes (Independent + Interconnected Lane 3) ---
@@ -1285,6 +1373,7 @@
             state.shakeMagnitude = 8;
             spawnSparks(pl.x, floorY - 8, 28);
             spawnFloatingText(pl.x, pl.y - 36, "FRACTURE BREACH!", "#f87171");
+            playSound("fail");
             setMode(GAME_STATES.GAMEOVER);
             break;
           }
@@ -1576,6 +1665,7 @@
             });
           }
           updateHUD();
+          playSound("win");
           setMode(GAME_STATES.COMPLETE);
         }
       }
