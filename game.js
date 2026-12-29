@@ -841,21 +841,23 @@
     const s1 = state.lane1Synced;
     const s2 = state.lane2Synced;
 
+    const syncedCount = (state.lane1Synced ? 1 : 0) + (state.lane2Synced ? 1 : 0);
+
     if (state.exit.unlocked) {
-      objectiveTag.textContent = "EXIT OPEN";
-      objectiveText.textContent = "BOTH LANES SYNCED! Use the moving platforms (W/↑) and reach the EXIT!";
+      objectiveTag.textContent = "SYNC 2/2 · OPEN";
+      objectiveText.textContent = "ALL TARGETS SYNCED! Cross the platforms (W/↑) and reach the EXIT!";
     } else if (s1 && !s2) {
-      objectiveTag.textContent = "1 OF 2 READY";
-      objectiveText.textContent = "Lane 1 SYNCED — now align Pendulum 2 (J/L or Drag) to unlock the exit!";
+      objectiveTag.textContent = `SYNC ${syncedCount}/2`;
+      objectiveText.textContent = "P1 SYNCED ✓ — now align P2 (J/L or Drag) to complete sequence!";
     } else if (!s1 && s2) {
-      objectiveTag.textContent = "1 OF 2 READY";
-      objectiveText.textContent = "Lane 2 SYNCED — now align Pendulum 1 (Q/E or Drag) to unlock the exit!";
+      objectiveTag.textContent = `SYNC ${syncedCount}/2`;
+      objectiveText.textContent = "P2 SYNCED ✓ — now align P1 (Q/E or Drag) to complete sequence!";
     } else if (state.level === 1) {
-      objectiveTag.textContent = "TUTORIAL";
-      objectiveText.textContent = "Sync BOTH pendulums (Q/E & J/L or Drag) to unlock the exit.";
+      objectiveTag.textContent = "SYNC 0/2";
+      objectiveText.textContent = "Align P1 (Q/E or Drag) & P2 (J/L or Drag) in sequence to unlock exit.";
     } else {
-      objectiveTag.textContent = "LEVEL 2";
-      objectiveText.textContent = `Sync P1 (${state.frostValve.activatedCount}/${state.requiredValves}) & P2 to unseal the exit.`;
+      objectiveTag.textContent = `LVL ${state.level} · SYNC ${syncedCount}/2`;
+      objectiveText.textContent = `Sync P1 (${state.frostValve.activatedCount}/${state.requiredValves}) & P2 to power all lanes and exit.`;
     }
   }
 
@@ -1178,11 +1180,12 @@
         pl.onPlatformId = null;
       }
 
-      // --- Metronome-Synchronized Moving Platform Lanes (Independent) ---
+      // --- Metronome-Synchronized Moving Platform Lanes (Independent + Interconnected Lane 3) ---
       const fv = state.frostValve;
       state.lane1Active = fv.aligned || fv.activationFlash > 0.05;
       state.lane2Active = state.pendulum2.aligned;
-      state.platformSyncActive = state.lane1Active || state.lane2Active;
+      const lane3Active = state.lane1Synced && state.lane2Synced;
+      state.platformSyncActive = state.lane1Active || state.lane2Active || lane3Active;
 
       const baseRate = (state.bpm / 60) * Math.PI;
       state.lane1Phase += dt * baseRate * (state.lane1Active ? 1.0 : 0.28);
@@ -1193,7 +1196,12 @@
         plat.prevX = plat.x;
         plat.prevY = plat.y;
 
-        const lanePhase = plat.lane === 2 ? state.lane2Phase : state.lane1Phase;
+        const lanePhase =
+          plat.lane === 2
+            ? state.lane2Phase
+            : plat.lane === 3
+              ? (state.lane1Phase + state.lane2Phase) * 0.5
+              : state.lane1Phase;
         const targetOffset = Math.sin(lanePhase + plat.phaseOffset);
         const smoothX = plat.baseX + targetOffset * plat.ampX;
         const smoothY = plat.baseY + targetOffset * plat.ampY;
