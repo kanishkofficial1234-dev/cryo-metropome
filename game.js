@@ -35,6 +35,8 @@
   const scoreVal = document.getElementById("scoreVal");
   const tempVal = document.getElementById("tempVal");
   const bpmVal = document.getElementById("bpmVal");
+  const p1StatusVal = document.getElementById("p1StatusVal");
+  const p2StatusVal = document.getElementById("p2StatusVal");
   const pauseTemp = document.getElementById("pauseTemp");
 
   // ---------------------------------------------------------------------------
@@ -718,6 +720,22 @@
     tempVal.textContent = `${state.vaultTemp.toFixed(0)}°C`;
     bpmVal.textContent = String(state.bpm);
 
+    // Live switch availability in HUD
+    if (state.lockedSwitch === 1) {
+      p1StatusVal.textContent = `LOCK ${state.lockTimer.toFixed(1)}s`;
+      p1StatusVal.style.color = "#fde047";
+    } else {
+      p1StatusVal.textContent = "OK";
+      p1StatusVal.style.color = state.lane1Synced ? "#34d399" : "#e8f7ff";
+    }
+    if (state.lockedSwitch === 2) {
+      p2StatusVal.textContent = `LOCK ${state.lockTimer.toFixed(1)}s`;
+      p2StatusVal.style.color = "#fde047";
+    } else {
+      p2StatusVal.textContent = "OK";
+      p2StatusVal.style.color = state.lane2Synced ? "#34d399" : "#e8f7ff";
+    }
+
     const s1 = state.lane1Synced;
     const s2 = state.lane2Synced;
 
@@ -1165,8 +1183,18 @@
       if (state.lockTimer > 0) {
         state.lockTimer = Math.max(0, state.lockTimer - dt);
         if (state.lockTimer === 0) {
+          const unlocked = state.lockedSwitch;
           state.lockedSwitch = null;
+          if (unlocked) {
+            spawnFloatingText(
+              unlocked === 1 ? state.pendulum.pivotX : state.pendulum2.pivotX,
+              state.track.y - 18,
+              `P${unlocked} RESTORED`,
+              "#6ee7b7"
+            );
+          }
         }
+        updateHUD();
       }
 
       // --- Pendulum 1 pivot keyboard controls (Q/E only — independent of Pendulum 2) ---
