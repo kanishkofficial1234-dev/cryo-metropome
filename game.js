@@ -46,6 +46,7 @@
   const state = {
     mode: GAME_STATES.MENU,
     level: 1,
+    unlockedLevel: 1,
     requiredValves: 1,
     width: window.innerWidth,
     height: window.innerHeight,
@@ -486,20 +487,33 @@
       pauseTemp.textContent = `${state.vaultTemp.toFixed(0)}°C`;
     }
     if (newMode === GAME_STATES.COMPLETE) {
-      completeTitle.textContent = `LEVEL ${state.level} COMPLETE`;
-      completeStats.textContent = `Score: ${state.score} · Temp: ${state.vaultTemp.toFixed(0)}°C · Valves: ${state.frostValve.activatedCount}/${state.requiredValves}`;
-      nextLevelBtn.textContent = state.level === 1 ? "CONTINUE TO LEVEL 2" : "PLAY LEVEL 1";
+      if (state.level === 1 && state.unlockedLevel < 2) state.unlockedLevel = 2;
+      if (state.level === 2 && state.unlockedLevel < 3) state.unlockedLevel = 3;
+
+      completeTitle.textContent =
+        state.level === 3 ? "VAULT MASTERED!" : `LEVEL ${state.level} COMPLETE`;
+      const p1Status = state.lane1Synced ? "SYNCED ✓" : "PENDING";
+      const p2Status = state.lane2Synced ? "SYNCED ✓" : "PENDING";
+      completeStats.textContent = `P1: ${p1Status} · P2: ${p2Status} · Valves: ${state.frostValve.activatedCount}/${state.requiredValves} · Score: ${state.score}`;
+
+      if (state.level === 1) {
+        nextLevelBtn.textContent = "CONTINUE TO LEVEL 2";
+      } else if (state.level === 2) {
+        nextLevelBtn.textContent = "CONTINUE TO LEVEL 3";
+      } else {
+        nextLevelBtn.textContent = "PLAY LEVEL 1";
+      }
     }
   }
 
   function startLevel(levelNum = 1) {
     state.level = levelNum;
-    state.requiredValves = levelNum === 1 ? 1 : 3;
+    state.requiredValves = levelNum === 1 ? 1 : levelNum === 2 ? 3 : 4;
     if (levelNum === 1) {
       state.score = 0;
     }
-    state.vaultTemp = levelNum === 1 ? -196 : -202;
-    state.bpm = levelNum === 1 ? 96 : 118;
+    state.vaultTemp = levelNum === 1 ? -196 : levelNum === 2 ? -202 : -210;
+    state.bpm = levelNum === 1 ? 96 : levelNum === 2 ? 118 : 132;
     state.beatPhase = 0;
     state.pulseFlash = 0;
     state.ripples = [];
@@ -653,9 +667,10 @@
     levelCompleteMenu.classList.add("hidden");
   }
 
-  nextLevelBtn.addEventListener("click", () =>
-    beginLevelTransition(state.level === 1 ? 2 : 1)
-  );
+  nextLevelBtn.addEventListener("click", () => {
+    const next = state.level < 3 ? state.level + 1 : 1;
+    beginLevelTransition(next);
+  });
   replayLevelBtn.addEventListener("click", () => startLevel(state.level));
   completeMenuBtn.addEventListener("click", () => setMode(GAME_STATES.MENU));
 
