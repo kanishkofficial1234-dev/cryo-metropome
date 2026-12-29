@@ -90,6 +90,11 @@
     platforms: [],
     platformSyncPhase: 0,
     platformSyncActive: false,
+    // Independent lane phases & activation status
+    lane1Phase: 0,
+    lane1Active: false,
+    lane2Phase: 0,
+    lane2Active: false,
     // Pendulum assembly on the overhead rail
     pendulum: {
       pivotX: 400,
@@ -250,6 +255,7 @@
       state.platforms = [
         {
           id: "v2-step-1",
+          lane: 1,
           width: platW * 0.95,
           height: platH,
           baseX: state.track.left + span * 0.16,
@@ -266,6 +272,7 @@
         },
         {
           id: "v2-lift-2",
+          lane: 1,
           width: platW * 0.9,
           height: platH,
           baseX: state.track.left + span * 0.44,
@@ -282,6 +289,7 @@
         },
         {
           id: "v2-bridge-3",
+          lane: 2,
           width: platW * 1.05,
           height: platH,
           baseX: state.track.left + span * 0.68,
@@ -298,6 +306,7 @@
         },
         {
           id: "v2-exit-ledge",
+          lane: 2,
           width: 112,
           height: platH,
           baseX: state.track.right - 28,
@@ -319,6 +328,7 @@
     state.platforms = [
       {
         id: "left-lift",
+        lane: 1,
         width: platW,
         height: platH,
         baseX: state.track.left + span * 0.22,
@@ -335,6 +345,7 @@
       },
       {
         id: "center-bridge",
+        lane: 1,
         width: platW * 1.15,
         height: platH,
         baseX: state.track.left + span * 0.5,
@@ -351,6 +362,7 @@
       },
       {
         id: "right-lift",
+        lane: 2,
         width: platW,
         height: platH,
         baseX: state.track.left + span * 0.78,
@@ -871,19 +883,23 @@
         pl.onPlatformId = null;
       }
 
-      // --- Metronome-Synchronized Moving Platforms ---
+      // --- Metronome-Synchronized Moving Platform Lanes (Independent) ---
       const fv = state.frostValve;
-      // Platforms move consistently in sync when the pendulum is aligned or during activation burst
-      state.platformSyncActive = fv.aligned || fv.activationFlash > 0.05;
-      const phaseRate = (state.bpm / 60) * Math.PI * (state.platformSyncActive ? 1.0 : 0.28);
-      state.platformSyncPhase += dt * phaseRate;
+      state.lane1Active = fv.aligned || fv.activationFlash > 0.05;
+      state.lane2Active = state.pendulum2.aligned;
+      state.platformSyncActive = state.lane1Active || state.lane2Active;
+
+      const baseRate = (state.bpm / 60) * Math.PI;
+      state.lane1Phase += dt * baseRate * (state.lane1Active ? 1.0 : 0.28);
+      state.lane2Phase += dt * baseRate * 1.25 * (state.lane2Active ? 1.0 : 0.24);
 
       let ridingPlat = null;
       for (const plat of state.platforms) {
         plat.prevX = plat.x;
         plat.prevY = plat.y;
 
-        const targetOffset = Math.sin(state.platformSyncPhase + plat.phaseOffset);
+        const lanePhase = plat.lane === 2 ? state.lane2Phase : state.lane1Phase;
+        const targetOffset = Math.sin(lanePhase + plat.phaseOffset);
         const smoothX = plat.baseX + targetOffset * plat.ampX;
         const smoothY = plat.baseY + targetOffset * plat.ampY;
 
@@ -1641,15 +1657,18 @@
   }
 
   function drawPlatforms() {
-    const syncColor = state.platformSyncActive ? "#34d399" : "#38bdf8";
-
     for (const plat of state.platforms) {
+      const isLane2 = plat.lane === 2;
+      const laneActive = isLane2 ? state.lane2Active : state.lane1Active;
+      const syncColor = laneActive ? "#34d399" : isLane2 ? "#a78bfa" : "#38bdf8";
       const left = plat.x - plat.width * 0.5;
       const top = plat.y;
 
       // Guide track line for each platform's movement range
       ctx.save();
-      ctx.strokeStyle = "rgba(125, 211, 252, 0.14)";
+      ctx.strokeStyle = isLane2
+        ? "rgba(167, 139, 250, 0.2)"
+        : "rgba(125, 211, 252, 0.16)";
       ctx.lineWidth = 2;
       ctx.setLineDash([4, 6]);
       ctx.beginPath();
@@ -1669,16 +1688,18 @@
       );
       glow.addColorStop(
         0,
-        state.platformSyncActive
-          ? "rgba(52, 211, 153, 0.28)"
-          : "rgba(56, 189, 248, 0.16)"
+        laneActive
+          ? "rgba(52, 211, 153, 0.3)"
+          : isLane2
+            ? "rgba(167, 139, 250, 0.18)"
+            : "rgba(56, 189, 248, 0.16)"
       );
       glow.addColorStop(1, "rgba(56, 189, 248, 0)");
       ctx.fillStyle = glow;
       ctx.fillRect(left - 24, top, plat.width + 48, 44);
 
       // Platform steel/ice body
-      ctx.fillStyle = "#0a2a40";
+      ctx.fillStyle = isLane2 ? "#1b1e3b" : "#0a2a40";
       ctx.strokeStyle = syncColor;
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -1687,7 +1708,7 @@
       ctx.stroke();
 
       // Top frosted grip strip
-      ctx.fillStyle = state.platformSyncActive ? "#6ee7b7" : "#bae6fd";
+      ctx.fillStyle = laneActive ? "#6ee7b7" : isLane2 ? "#ddd6fe" : "#bae6fd";
       ctx.fillRect(left + 8, top + 2, plat.width - 16, 4);
 
       // Center metronome sync beacon
@@ -1696,6 +1717,27 @@
       ctx.arc(plat.x, top + plat.height * 0.5 + 2, 3.5, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    // Visual activation status indicators for Lane 1 and Lane 2
+    const floorY = getFloorY();
+    const l1X = state.track.left + (state.track.right - state.track.left) * 0.25;
+    const l2X = state.track.left + (state.track.right - state.track.left) * 0.75;
+    ctx.font = "bold 11px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+
+    ctx.fillStyle = state.lane1Active ? "#34d399" : "#7dd3fc";
+    ctx.fillText(
+      `LANE 1 (P1): ${state.lane1Active ? "ACTIVE" : "STANDBY"}`,
+      l1X,
+      floorY + 22
+    );
+
+    ctx.fillStyle = state.lane2Active ? "#34d399" : "#c4b5fd";
+    ctx.fillText(
+      `LANE 2 (P2): ${state.lane2Active ? "ACTIVE" : "STANDBY"}`,
+      l2X,
+      floorY + 22
+    );
   }
 
   function drawExitGate() {
