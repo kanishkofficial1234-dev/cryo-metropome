@@ -93,8 +93,10 @@
     // Independent lane phases & activation status
     lane1Phase: 0,
     lane1Active: false,
+    lane1Synced: false,
     lane2Phase: 0,
     lane2Active: false,
+    lane2Synced: false,
     // Pendulum assembly on the overhead rail
     pendulum: {
       pivotX: 400,
@@ -515,6 +517,8 @@
     state.player.hitFlash = 0;
     state.platformSyncPhase = 0;
     state.platformSyncActive = false;
+    state.lane1Synced = false;
+    state.lane2Synced = false;
     initPlatforms();
     updateExitPosition();
 
@@ -612,15 +616,24 @@
     tempVal.textContent = `${state.vaultTemp.toFixed(0)}°C`;
     bpmVal.textContent = String(state.bpm);
 
+    const s1 = state.lane1Synced;
+    const s2 = state.lane2Synced;
+
     if (state.exit.unlocked) {
       objectiveTag.textContent = "EXIT OPEN";
-      objectiveText.textContent = "Use the moving platforms (W/↑) and reach the EXIT gate on the right!";
+      objectiveText.textContent = "BOTH LANES SYNCED! Use the moving platforms (W/↑) and reach the EXIT!";
+    } else if (s1 && !s2) {
+      objectiveTag.textContent = "1 OF 2 READY";
+      objectiveText.textContent = "Lane 1 SYNCED — now align Pendulum 2 (J/L or Drag) to unlock the exit!";
+    } else if (!s1 && s2) {
+      objectiveTag.textContent = "1 OF 2 READY";
+      objectiveText.textContent = "Lane 2 SYNCED — now align Pendulum 1 (Q/E or Drag) to unlock the exit!";
     } else if (state.level === 1) {
       objectiveTag.textContent = "TUTORIAL";
-      objectiveText.textContent = "Align the pendulum with the Frost-Valve (Q/E or Drag) to unlock the exit.";
+      objectiveText.textContent = "Sync BOTH pendulums (Q/E & J/L or Drag) to unlock the exit.";
     } else {
       objectiveTag.textContent = "LEVEL 2";
-      objectiveText.textContent = `Activate ${state.requiredValves - state.frostValve.activatedCount} more Frost-Valve(s) to unseal the exit.`;
+      objectiveText.textContent = `Sync P1 (${state.frostValve.activatedCount}/${state.requiredValves}) & P2 to unseal the exit.`;
     }
   }
 
@@ -1048,6 +1061,19 @@
       p2.angleAligned = Math.abs(p2.angle - p2.targetAngle) <= 0.28;
       p2.aligned = p2.pivotAligned && p2.angleAligned;
 
+      if (p2.aligned && !state.lane2Synced) {
+        state.lane2Synced = true;
+        state.score += 100;
+        spawnSparks(p2.bobX, p2.bobY, 20);
+        spawnFloatingText(
+          p2.bobX,
+          p2.bobY - 26,
+          state.lane1Synced ? "BOTH SYNCED! EXIT OPEN" : "P2 SYNCED! ALIGN P1",
+          "#34d399"
+        );
+        updateHUD();
+      }
+
       // --- Collision detection: Pendulum bob vs Player ---
       const dx = pl.x - p.bobX;
       const dy = pl.y - p.bobY;
@@ -1149,7 +1175,20 @@
           });
           spawnFloatingText(vx, vy - 56, "VALVE ACTIVATED! +150", "#34d399");
 
-          if (fv.activatedCount >= state.requiredValves && !state.exit.unlocked) {
+          if (fv.activatedCount >= state.requiredValves && !state.lane1Synced) {
+            state.lane1Synced = true;
+            if (!state.lane2Synced) {
+              spawnFloatingText(
+                vx,
+                vy - 82,
+                "P1 SYNCED! ALIGN P2",
+                "#fbbf24"
+              );
+            }
+          }
+
+          // Unlock exit ONLY after BOTH pendulum targets are synchronized
+          if (state.lane1Synced && state.lane2Synced && !state.exit.unlocked) {
             state.exit.unlocked = true;
             spawnFloatingText(
               state.exit.x,
@@ -1165,6 +1204,18 @@
       } else {
         fv.charge = Math.max(0, fv.charge - dt * 0.7);
         fv.wheelAngle += dt * 0.25;
+      }
+
+      // Also allow unlocking exit immediately when P2 finishes syncing after P1
+      if (state.lane1Synced && state.lane2Synced && !state.exit.unlocked) {
+        state.exit.unlocked = true;
+        spawnFloatingText(
+          state.exit.x,
+          state.exit.y - 24,
+          "EXIT UNLOCKED!",
+          "#6ee7b7"
+        );
+        updateHUD();
       }
 
       // --- Exit Door Reach Check ---
@@ -1725,16 +1776,16 @@
     ctx.font = "bold 11px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
 
-    ctx.fillStyle = state.lane1Active ? "#34d399" : "#7dd3fc";
+    ctx.fillStyle = state.lane1Synced ? "#34d399" : state.lane1Active ? "#6ee7b7" : "#7dd3fc";
     ctx.fillText(
-      `LANE 1 (P1): ${state.lane1Active ? "ACTIVE" : "STANDBY"}`,
+      `LANE 1 (P1): ${state.lane1Synced ? "SYNCED ✓" : state.lane1Active ? "ALIGNING…" : "PENDING"}`,
       l1X,
       floorY + 22
     );
 
-    ctx.fillStyle = state.lane2Active ? "#34d399" : "#c4b5fd";
+    ctx.fillStyle = state.lane2Synced ? "#34d399" : state.lane2Active ? "#6ee7b7" : "#c4b5fd";
     ctx.fillText(
-      `LANE 2 (P2): ${state.lane2Active ? "ACTIVE" : "STANDBY"}`,
+      `LANE 2 (P2): ${state.lane2Synced ? "SYNCED ✓" : state.lane2Active ? "ALIGNING…" : "PENDING"}`,
       l2X,
       floorY + 22
     );
