@@ -48,11 +48,86 @@
     icicles: [],
     podBubbles: [],
     ripples: [],
+    // Track boundaries (updated on resize)
+    track: {
+      left: 120,
+      right: 680,
+      y: 90,
+    },
+    // Player character on the floor track
+    player: {
+      x: 400,
+      y: 500,
+      vx: 0,
+      radius: 22,
+      height: 54,
+      speed: 320,
+      facing: 1,
+      hitCooldown: 0,
+      hitFlash: 0,
+      bobPhase: 0,
+    },
+    // Pendulum assembly on the overhead rail
+    pendulum: {
+      pivotX: 400,
+      pivotY: 90,
+      pivotVx: 0,
+      length: 230,
+      angle: 0.45,
+      angularVel: 0,
+      maxAngle: 1.25,
+      gravity: 920,
+      damping: 0.996,
+      bobRadius: 24,
+      bobX: 400,
+      bobY: 320,
+      dragging: false,
+      draggingPivot: false,
+      hoveringBob: false,
+      hoveringPivot: false,
+      lastDragAngle: 0,
+      hitFlash: 0,
+    },
+    keys: {},
+    sparks: [],
+    floatingTexts: [],
+    shakeTime: 0,
+    shakeMagnitude: 0,
   };
 
   // Layout ratios derived from viewport dimensions
   function getFloorY() {
     return state.height * 0.78;
+  }
+
+  function updateTrackBounds() {
+    const ribWidth = Math.max(26, state.width * 0.035);
+    state.track.left = ribWidth + 64;
+    state.track.right = Math.max(state.track.left + 120, state.width - ribWidth - 64);
+    state.track.y = state.height * 0.13;
+
+    const floorY = getFloorY();
+    state.player.y = floorY - state.player.height * 0.5 + 4;
+    state.player.x = clamp(state.player.x || state.width * 0.5, state.track.left, state.track.right);
+
+    state.pendulum.pivotY = state.track.y;
+    state.pendulum.pivotX = clamp(
+      state.pendulum.pivotX || state.width * 0.5,
+      state.track.left,
+      state.track.right
+    );
+    state.pendulum.length = Math.min(state.height * 0.48, Math.max(150, floorY - state.track.y - 52));
+    syncPendulumBob();
+  }
+
+  function clamp(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+  }
+
+  function syncPendulumBob() {
+    const p = state.pendulum;
+    p.bobX = p.pivotX + Math.sin(p.angle) * p.length;
+    p.bobY = p.pivotY + Math.cos(p.angle) * p.length;
   }
 
   // ---------------------------------------------------------------------------
@@ -106,6 +181,7 @@
 
     ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
     initEnvironment();
+    updateTrackBounds();
   }
 
   // ---------------------------------------------------------------------------
@@ -130,8 +206,61 @@
     state.beatPhase = 0;
     state.pulseFlash = 0;
     state.ripples = [];
+    state.sparks = [];
+    state.floatingTexts = [];
+    state.shakeTime = 0;
+
+    state.player.x = state.width * 0.5;
+    state.player.vx = 0;
+    state.player.hitCooldown = 0;
+    state.player.hitFlash = 0;
+
+    state.pendulum.pivotX = state.width * 0.5;
+    state.pendulum.pivotVx = 0;
+    state.pendulum.angle = 0.55;
+    state.pendulum.angularVel = 0;
+    state.pendulum.dragging = false;
+    state.pendulum.draggingPivot = false;
+    state.pendulum.hitFlash = 0;
+    syncPendulumBob();
+
     updateHUD();
     setMode(GAME_STATES.PLAYING);
+  }
+
+  function spawnSparks(x, y, count = 14) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const speed = 70 + Math.random() * 210;
+      state.sparks.push({
+        x,
+        y,
+        vx: Math.cos(a) * speed,
+        vy: Math.sin(a) * speed - 40,
+        life: 0.35 + Math.random() * 0.35,
+        maxLife: 0.7,
+        size: 2 + Math.random() * 3,
+      });
+    }
+  }
+
+  function spawnFloatingText(x, y, text, color = "#e0f2fe") {
+    state.floatingTexts.push({
+      x,
+      y,
+      text,
+      color,
+      life: 0.9,
+      maxLife: 0.9,
+    });
+  }
+
+  function getPointerPos(event) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: event.clientX - rect.left,
+      y: event.clientY - rect.top,
+    };
   }
 
   function triggerPulse() {
@@ -161,13 +290,88 @@
   menuBtn.addEventListener("click", () => setMode(GAME_STATES.MENU));
   returnMenuBtn.addEventListener("click", () => setMode(GAME_STATES.MENU));
 
-  canvas.addEventListener("pointerdown", () => {
-    if (state.mode === GAME_STATES.PLAYING) {
+  canvas.addEventListener("pointerdown", (event) => {
+    if (state.mode !== GAME_STATES.PLAYING) return;
+    const pos = getPointerPos(event);
+    const p = state.pendulum;
+
+    const distToBob = Math.hypot(pos.x - p.bobX, pos.y - p.bobY);
+    const distToPivot = Math.hypot(pos.x - p.pivotX, pos.y - p.pivotY);
+
+    if (distToBob <= p.bobRadius + 18) {
+      p.dragging = true;
+      p.lastDragAngle = p.angle;
+      canvas.setPointerCapture(event.pointerId);
+    } else if (distToPivot <= 26) {
+      p.draggingPivot = true;
+      canvas.setPointerCapture(event.pointerId);
+    } else {
       triggerPulse();
     }
   });
 
+  canvas.addEventListener("pointermove", (event) => {
+    if (state.mode !== GAME_STATES.PLAYING) {
+      canvas.style.cursor = "default";
+      return;
+    }
+    const pos = getPointerPos(event);
+    const p = state.pendulum;
+
+    if (p.dragging) {
+      const dx = pos.x - p.pivotX;
+      const dy = Math.max(24, pos.y - p.pivotY);
+      const rawAngle = Math.atan2(dx, dy);
+      p.lastDragAngle = p.angle;
+      p.angle = clamp(rawAngle, -p.maxAngle, p.maxAngle);
+      p.angularVel = 0;
+      syncPendulumBob();
+      canvas.style.cursor = "grabbing";
+      return;
+    }
+
+    if (p.draggingPivot) {
+      const targetX = clamp(pos.x, state.track.left, state.track.right);
+      p.pivotVx = (targetX - p.pivotX) * 12;
+      p.pivotX = targetX;
+      syncPendulumBob();
+      canvas.style.cursor = "ew-resize";
+      return;
+    }
+
+    p.hoveringBob = Math.hypot(pos.x - p.bobX, pos.y - p.bobY) <= p.bobRadius + 14;
+    p.hoveringPivot = Math.hypot(pos.x - p.pivotX, pos.y - p.pivotY) <= 22;
+
+    if (p.hoveringBob) {
+      canvas.style.cursor = "grab";
+    } else if (p.hoveringPivot) {
+      canvas.style.cursor = "ew-resize";
+    } else {
+      canvas.style.cursor = "default";
+    }
+  });
+
+  function releaseDrag(event) {
+    const p = state.pendulum;
+    if (p.dragging) {
+      // Impart release velocity based on recent drag motion
+      p.angularVel = clamp((p.angle - p.lastDragAngle) * 28, -5.5, 5.5);
+      p.dragging = false;
+    }
+    if (p.draggingPivot) {
+      p.draggingPivot = false;
+    }
+    if (canvas.hasPointerCapture(event.pointerId)) {
+      canvas.releasePointerCapture(event.pointerId);
+    }
+  }
+
+  canvas.addEventListener("pointerup", releaseDrag);
+  canvas.addEventListener("pointercancel", releaseDrag);
+
   window.addEventListener("keydown", (event) => {
+    state.keys[event.code] = true;
+
     if (event.code === "Escape") {
       if (state.mode === GAME_STATES.PLAYING) {
         setMode(GAME_STATES.PAUSED);
@@ -176,8 +380,15 @@
       }
     } else if (event.code === "Space" && state.mode === GAME_STATES.PLAYING) {
       event.preventDefault();
+      // Give pendulum a small impulse along its current swing
+      const dir = state.pendulum.angularVel >= 0 ? 1 : -1;
+      state.pendulum.angularVel = clamp(state.pendulum.angularVel + dir * 0.9, -6, 6);
       triggerPulse();
     }
+  });
+
+  window.addEventListener("keyup", (event) => {
+    state.keys[event.code] = false;
   });
 
   // ---------------------------------------------------------------------------
@@ -224,13 +435,126 @@
 
     if (state.mode === GAME_STATES.PLAYING) {
       state.pulseFlash = Math.max(0, state.pulseFlash - dt * 2.8);
+      state.shakeTime = Math.max(0, state.shakeTime - dt);
 
+      // --- Player horizontal movement along floor track ---
+      const pl = state.player;
+      let moveInput = 0;
+      if (state.keys.KeyA || state.keys.ArrowLeft) moveInput -= 1;
+      if (state.keys.KeyD || state.keys.ArrowRight) moveInput += 1;
+
+      if (moveInput !== 0) {
+        pl.vx = moveInput * pl.speed;
+        pl.facing = moveInput;
+        pl.bobPhase += dt * 11;
+      } else {
+        pl.vx *= Math.pow(0.001, dt);
+      }
+
+      pl.x = clamp(pl.x + pl.vx * dt, state.track.left, state.track.right);
+      pl.hitCooldown = Math.max(0, pl.hitCooldown - dt);
+      pl.hitFlash = Math.max(0, pl.hitFlash - dt * 3.5);
+
+      // --- Pendulum pivot keyboard controls (Q/E or J/L) ---
+      const p = state.pendulum;
+      p.hitFlash = Math.max(0, p.hitFlash - dt * 3.5);
+
+      let pivotInput = 0;
+      if (state.keys.KeyQ || state.keys.KeyJ) pivotInput -= 1;
+      if (state.keys.KeyE || state.keys.KeyL) pivotInput += 1;
+
+      let pivotAccel = 0;
+      if (!p.draggingPivot) {
+        const targetPivotVx = pivotInput * 290;
+        const prevVx = p.pivotVx;
+        p.pivotVx += (targetPivotVx - p.pivotVx) * Math.min(1, dt * 10);
+        pivotAccel = (p.pivotVx - prevVx) / Math.max(dt, 0.001);
+        p.pivotX = clamp(p.pivotX + p.pivotVx * dt, state.track.left, state.track.right);
+      }
+
+      // --- Pendulum angular physics ---
+      if (!p.dragging) {
+        const angularAccel =
+          -(p.gravity / p.length) * Math.sin(p.angle) -
+          (pivotAccel / p.length) * Math.cos(p.angle) * 0.45;
+        p.angularVel += angularAccel * dt;
+        p.angularVel *= Math.pow(p.damping, dt * 60);
+        p.angle += p.angularVel * dt;
+
+        // Restrict swing within angle boundaries with soft bounce
+        if (p.angle > p.maxAngle) {
+          p.angle = p.maxAngle;
+          p.angularVel *= -0.55;
+        } else if (p.angle < -p.maxAngle) {
+          p.angle = -p.maxAngle;
+          p.angularVel *= -0.55;
+        }
+      }
+
+      syncPendulumBob();
+
+      // --- Collision detection: Pendulum bob vs Player ---
+      const dx = pl.x - p.bobX;
+      const dy = pl.y - p.bobY;
+      const dist = Math.hypot(dx, dy);
+      const minDist = pl.radius + p.bobRadius;
+
+      if (dist < minDist && pl.hitCooldown <= 0) {
+        pl.hitCooldown = 0.42;
+        pl.hitFlash = 1;
+        p.hitFlash = 1;
+
+        const nx = dist > 0.001 ? dx / dist : 1;
+        // Knockback player along the floor track
+        pl.vx = nx * 260;
+        // Bounce pendulum slightly away
+        p.angularVel = clamp(p.angularVel - nx * 1.4, -6, 6);
+
+        const impactX = (pl.x + p.bobX) * 0.5;
+        const impactY = (pl.y + p.bobY) * 0.5;
+        spawnSparks(impactX, impactY, 16);
+        spawnFloatingText(impactX, impactY - 26, "+25 CONTACT", "#a5f3fc");
+        state.ripples.push({
+          radius: 18,
+          maxRadius: 96,
+          alpha: 0.9,
+        });
+        state.shakeTime = 0.14;
+        state.shakeMagnitude = 5;
+
+        state.score += 25;
+        updateHUD();
+      }
+
+      // --- Ripples ---
       for (let i = state.ripples.length - 1; i >= 0; i--) {
         const r = state.ripples[i];
         r.radius += dt * 260;
         r.alpha -= dt * 1.1;
         if (r.alpha <= 0 || r.radius >= r.maxRadius) {
           state.ripples.splice(i, 1);
+        }
+      }
+
+      // --- Sparks ---
+      for (let i = state.sparks.length - 1; i >= 0; i--) {
+        const s = state.sparks[i];
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        s.vy += 320 * dt;
+        s.life -= dt;
+        if (s.life <= 0) {
+          state.sparks.splice(i, 1);
+        }
+      }
+
+      // --- Floating texts ---
+      for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
+        const ft = state.floatingTexts[i];
+        ft.y -= 42 * dt;
+        ft.life -= dt;
+        if (ft.life <= 0) {
+          state.floatingTexts.splice(i, 1);
         }
       }
     }
@@ -509,9 +833,191 @@
     ctx.restore();
   }
 
+  function drawPendulumSystem() {
+    const { left, right, y } = state.track;
+    const p = state.pendulum;
+
+    // Overhead steel rail track
+    ctx.fillStyle = "#082032";
+    ctx.fillRect(left - 16, y - 6, right - left + 32, 12);
+    ctx.strokeStyle = "rgba(125, 211, 252, 0.45)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(left - 16, y - 6, right - left + 32, 12);
+
+    // Rail boundary stoppers
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillRect(left - 18, y - 12, 6, 24);
+    ctx.fillRect(right + 12, y - 12, 6, 24);
+
+    // Subtle swing arc boundary guide
+    ctx.save();
+    ctx.strokeStyle = "rgba(103, 232, 249, 0.14)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 8]);
+    ctx.beginPath();
+    ctx.arc(p.pivotX, p.pivotY, p.length, Math.PI * 0.5 - p.maxAngle, Math.PI * 0.5 + p.maxAngle);
+    ctx.stroke();
+    ctx.restore();
+
+    // Expanding pulse ripples centered on bob during gameplay
+    for (const r of state.ripples) {
+      ctx.strokeStyle = `rgba(103, 232, 249, ${r.alpha})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(p.bobX, p.bobY, r.radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Steel cable
+    ctx.strokeStyle = p.dragging ? "#ffffff" : "rgba(186, 230, 253, 0.78)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(p.pivotX, p.pivotY);
+    ctx.lineTo(p.bobX, p.bobY);
+    ctx.stroke();
+
+    // Pivot carriage
+    ctx.fillStyle = p.hoveringPivot || p.draggingPivot ? "#67e8f9" : "#164e63";
+    ctx.strokeStyle = "#a5f3fc";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(p.pivotX - 18, p.pivotY - 12, 36, 24, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Bob ambient glow
+    const glow = ctx.createRadialGradient(p.bobX, p.bobY, 6, p.bobX, p.bobY, p.bobRadius * 2.2);
+    glow.addColorStop(
+      0,
+      `rgba(103, 232, 249, ${0.32 + p.hitFlash * 0.45 + state.pulseFlash * 0.25})`
+    );
+    glow.addColorStop(1, "rgba(103, 232, 249, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(p.bobX, p.bobY, p.bobRadius * 2.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Pendulum weight (heavy cryo bob)
+    const bobGrad = ctx.createRadialGradient(
+      p.bobX - 7,
+      p.bobY - 7,
+      3,
+      p.bobX,
+      p.bobY,
+      p.bobRadius
+    );
+    bobGrad.addColorStop(0, p.hitFlash > 0.1 ? "#ffffff" : "#e0f2fe");
+    bobGrad.addColorStop(0.55, "#38bdf8");
+    bobGrad.addColorStop(1, "#0c4a6e");
+
+    ctx.fillStyle = bobGrad;
+    ctx.beginPath();
+    ctx.arc(p.bobX, p.bobY, p.bobRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = p.hoveringBob || p.dragging ? "#ffffff" : "rgba(186, 230, 253, 0.85)";
+    ctx.lineWidth = p.hoveringBob || p.dragging ? 3 : 2;
+    ctx.stroke();
+  }
+
+  function drawPlayer() {
+    const pl = state.player;
+    const floorY = getFloorY();
+    const stride = Math.sin(pl.bobPhase) * (Math.abs(pl.vx) > 10 ? 3 : 0);
+
+    // Floor contact shadow
+    ctx.fillStyle = "rgba(2, 10, 18, 0.55)";
+    ctx.beginPath();
+    ctx.ellipse(pl.x, floorY + 2, 24, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Player track indicator bar under feet
+    ctx.fillStyle = "rgba(103, 232, 249, 0.25)";
+    ctx.fillRect(state.track.left - 12, floorY - 2, state.track.right - state.track.left + 24, 4);
+
+    ctx.save();
+    ctx.translate(pl.x, pl.y + stride);
+
+    // Hit flash halo
+    if (pl.hitFlash > 0.05) {
+      const flash = ctx.createRadialGradient(0, 0, 6, 0, 0, 44);
+      flash.addColorStop(0, `rgba(255, 255, 255, ${pl.hitFlash * 0.6})`);
+      flash.addColorStop(1, "rgba(103, 232, 249, 0)");
+      ctx.fillStyle = flash;
+      ctx.beginPath();
+      ctx.arc(0, 0, 44, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Cryo backpack tank
+    ctx.fillStyle = "#0c4a6e";
+    ctx.strokeStyle = "#7dd3fc";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(pl.facing > 0 ? -19 : 7, -14, 12, 26, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Body suit
+    ctx.fillStyle = pl.hitFlash > 0.2 ? "#ffffff" : "#e0f2fe";
+    ctx.beginPath();
+    ctx.roundRect(-13, -10, 26, 30, 8);
+    ctx.fill();
+    ctx.strokeStyle = "#0ea5e9";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Helmet
+    ctx.fillStyle = pl.hitFlash > 0.2 ? "#ffffff" : "#f0f9ff";
+    ctx.beginPath();
+    ctx.arc(0, -20, 13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing visor
+    ctx.fillStyle = "#22d3ee";
+    ctx.beginPath();
+    ctx.roundRect(pl.facing > 0 ? 1 : -11, -24, 10, 7, 3);
+    ctx.fill();
+
+    // Boots
+    ctx.fillStyle = "#082f49";
+    ctx.fillRect(-11, 18, 8, 8);
+    ctx.fillRect(3, 18, 8, 8);
+
+    ctx.restore();
+  }
+
+  function drawEffects() {
+    // Sparks
+    for (const s of state.sparks) {
+      const alpha = clamp(s.life / s.maxLife, 0, 1);
+      ctx.fillStyle = `rgba(165, 243, 252, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Floating feedback text
+    ctx.textAlign = "center";
+    ctx.font = "bold 14px system-ui, -apple-system, sans-serif";
+    for (const ft of state.floatingTexts) {
+      const alpha = clamp(ft.life / ft.maxLife, 0, 1);
+      ctx.fillStyle = `rgba(224, 242, 254, ${alpha})`;
+      ctx.fillText(ft.text, ft.x, ft.y);
+    }
+  }
+
   function render() {
     const { width: w, height: h } = state;
     const floorY = getFloorY();
+
+    ctx.save();
+    if (state.shakeTime > 0) {
+      const dx = (Math.random() - 0.5) * 2 * state.shakeMagnitude;
+      const dy = (Math.random() - 0.5) * 2 * state.shakeMagnitude;
+      ctx.translate(dx, dy);
+    }
 
     drawBackgroundGradient(w, h);
     drawVaultArchitecture(w, h, floorY);
@@ -520,10 +1026,13 @@
     drawIcicles(h);
 
     if (state.mode !== GAME_STATES.MENU) {
-      drawCryoCore(w, h);
+      drawPendulumSystem();
+      drawPlayer();
+      drawEffects();
     }
 
     drawMistAndSnow();
+    ctx.restore();
   }
 
   // ---------------------------------------------------------------------------
