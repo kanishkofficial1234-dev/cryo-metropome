@@ -280,6 +280,13 @@
               { ratio: 0.5, cycleDuration: 6.6, inactiveEnd: 2.8, warnEnd: 4.2, offset: 2.1 },
               { ratio: 0.78, cycleDuration: 5.2, inactiveEnd: 2.2, warnEnd: 3.5, offset: 3.9 },
             ]
+        : state.level === 5
+          ? [
+              { ratio: 0.18, cycleDuration: 4.2, inactiveEnd: 1.5, warnEnd: 2.6, offset: 0.0 },
+              { ratio: 0.4, cycleDuration: 4.8, inactiveEnd: 1.8, warnEnd: 2.9, offset: 1.4 },
+              { ratio: 0.62, cycleDuration: 4.0, inactiveEnd: 1.4, warnEnd: 2.5, offset: 2.6 },
+              { ratio: 0.82, cycleDuration: 4.6, inactiveEnd: 1.7, warnEnd: 2.8, offset: 0.8 },
+            ]
           : [
               { ratio: 0.18, cycleDuration: 4.8, inactiveEnd: 2.0, warnEnd: 3.2, offset: 0.0 },
               { ratio: 0.4, cycleDuration: 5.8, inactiveEnd: 2.4, warnEnd: 3.7, offset: 1.8 },
