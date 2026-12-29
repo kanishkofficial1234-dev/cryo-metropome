@@ -254,9 +254,9 @@
     initFrostCracks();
     // Scale EMP pulse timing per level for a challenging but fair synchronization puzzle
     state.emp.interval =
-      levelNum === 1 ? 12.0 : levelNum === 2 ? 9.5 : levelNum === 3 ? 7.8 : 6.5;
+      levelNum === 1 ? 12.0 : levelNum === 2 ? 9.5 : levelNum === 3 ? 7.8 : levelNum === 4 ? 6.5 : 5.8;
     state.emp.lockDuration =
-      levelNum === 1 ? 2.5 : levelNum === 2 ? 3.0 : levelNum === 3 ? 3.4 : 3.6;
+      levelNum === 1 ? 2.5 : levelNum === 2 ? 3.0 : levelNum === 3 ? 3.4 : levelNum === 4 ? 3.6 : 3.8;
     state.emp.timer = 0;
     state.emp.state = "idle";
     state.emp.flash = 0;
@@ -570,19 +570,16 @@
       if (state.level === 1 && state.unlockedLevel < 2) state.unlockedLevel = 2;
       if (state.level === 2 && state.unlockedLevel < 3) state.unlockedLevel = 3;
       if (state.level === 3 && state.unlockedLevel < 4) state.unlockedLevel = 4;
+      if (state.level === 4 && state.unlockedLevel < 5) state.unlockedLevel = 5;
 
       completeTitle.textContent =
-        state.level === 4 ? "ALL VAULTS MASTERED!" : `LEVEL ${state.level} COMPLETE`;
+        state.level === 5 ? "CRYO METRONOME MASTERED!" : `LEVEL ${state.level} COMPLETE`;
       const p1Status = state.lane1Synced ? "SYNCED ✓" : "PENDING";
       const p2Status = state.lane2Synced ? "SYNCED ✓" : "PENDING";
       completeStats.textContent = `P1: ${p1Status} · P2: ${p2Status} · Valves: ${state.frostValve.activatedCount}/${state.requiredValves} · Score: ${state.score}`;
 
-      if (state.level === 1) {
-        nextLevelBtn.textContent = "CONTINUE TO LEVEL 2";
-      } else if (state.level === 2) {
-        nextLevelBtn.textContent = "CONTINUE TO LEVEL 3";
-      } else if (state.level === 3) {
-        nextLevelBtn.textContent = "CONTINUE TO LEVEL 4";
+      if (state.level < 5) {
+        nextLevelBtn.textContent = `CONTINUE TO LEVEL ${state.level + 1}`;
       } else {
         nextLevelBtn.textContent = "PLAY LEVEL 1";
       }
@@ -591,12 +588,15 @@
 
   function startLevel(levelNum = 1) {
     state.level = levelNum;
-    state.requiredValves = levelNum === 1 ? 1 : levelNum === 2 ? 3 : levelNum === 3 ? 4 : 5;
+    state.requiredValves =
+      levelNum === 1 ? 1 : levelNum === 2 ? 3 : levelNum === 3 ? 4 : levelNum === 4 ? 5 : 6;
     if (levelNum === 1) {
       state.score = 0;
     }
-    state.vaultTemp = levelNum === 1 ? -196 : levelNum === 2 ? -202 : levelNum === 3 ? -210 : -216;
-    state.bpm = levelNum === 1 ? 96 : levelNum === 2 ? 118 : levelNum === 3 ? 132 : 144;
+    state.vaultTemp =
+      levelNum === 1 ? -196 : levelNum === 2 ? -202 : levelNum === 3 ? -210 : levelNum === 4 ? -216 : -224;
+    state.bpm =
+      levelNum === 1 ? 96 : levelNum === 2 ? 118 : levelNum === 3 ? 132 : levelNum === 4 ? 144 : 156;
     state.beatPhase = 0;
     state.pulseFlash = 0;
     state.ripples = [];
@@ -625,9 +625,9 @@
     initFrostCracks();
     // Scale EMP pulse timing per level for a challenging but fair synchronization puzzle
     state.emp.interval =
-      levelNum === 1 ? 12.0 : levelNum === 2 ? 9.5 : levelNum === 3 ? 7.8 : 6.5;
+      levelNum === 1 ? 12.0 : levelNum === 2 ? 9.5 : levelNum === 3 ? 7.8 : levelNum === 4 ? 6.5 : 5.8;
     state.emp.lockDuration =
-      levelNum === 1 ? 2.5 : levelNum === 2 ? 3.0 : levelNum === 3 ? 3.4 : 3.6;
+      levelNum === 1 ? 2.5 : levelNum === 2 ? 3.0 : levelNum === 3 ? 3.4 : levelNum === 4 ? 3.6 : 3.8;
     state.emp.timer = 0;
     state.emp.state = "idle";
     state.emp.flash = 0;
@@ -784,7 +784,7 @@
   }
 
   nextLevelBtn.addEventListener("click", () => {
-    const next = state.level < 4 ? state.level + 1 : 1;
+    const next = state.level < 5 ? state.level + 1 : 1;
     beginLevelTransition(next);
   });
   replayLevelBtn.addEventListener("click", () => startLevel(state.level));
