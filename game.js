@@ -252,6 +252,11 @@
     initPlatforms();
     updateExitPosition();
     initFrostCracks();
+    // Scale EMP pulse timing per level for a challenging but fair synchronization puzzle
+    state.emp.interval =
+      levelNum === 1 ? 12.0 : levelNum === 2 ? 9.5 : levelNum === 3 ? 7.8 : 6.5;
+    state.emp.lockDuration =
+      levelNum === 1 ? 2.5 : levelNum === 2 ? 3.0 : levelNum === 3 ? 3.4 : 3.6;
     state.emp.timer = 0;
     state.emp.state = "idle";
     state.emp.flash = 0;
@@ -618,6 +623,11 @@
     initPlatforms();
     updateExitPosition();
     initFrostCracks();
+    // Scale EMP pulse timing per level for a challenging but fair synchronization puzzle
+    state.emp.interval =
+      levelNum === 1 ? 12.0 : levelNum === 2 ? 9.5 : levelNum === 3 ? 7.8 : 6.5;
+    state.emp.lockDuration =
+      levelNum === 1 ? 2.5 : levelNum === 2 ? 3.0 : levelNum === 3 ? 3.4 : 3.6;
     state.emp.timer = 0;
     state.emp.state = "idle";
     state.emp.flash = 0;
