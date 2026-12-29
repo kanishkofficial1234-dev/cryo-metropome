@@ -111,6 +111,36 @@
       lastDragAngle: 0,
       hitFlash: 0,
     },
+    // Second independently controlled pendulum (right vault rail)
+    pendulum2: {
+      pivotX: 600,
+      pivotY: 90,
+      pivotVx: 0,
+      length: 190,
+      angle: -0.4,
+      angularVel: 0,
+      maxAngle: 1.15,
+      gravity: 920,
+      damping: 0.996,
+      bobRadius: 21,
+      bobX: 600,
+      bobY: 280,
+      dragging: false,
+      draggingPivot: false,
+      hoveringBob: false,
+      hoveringPivot: false,
+      lastDragAngle: 0,
+      hitFlash: 0,
+      trackLeft: 420,
+      trackRight: 700,
+      targetNotch: 1,
+      notches: 3,
+      targetX: 560,
+      targetAngle: -0.22,
+      pivotAligned: false,
+      angleAligned: false,
+      aligned: false,
+    },
     keys: {},
     sparks: [],
     floatingTexts: [],
@@ -175,8 +205,27 @@
     state.pendulum.length = Math.min(state.height * 0.48, Math.max(150, floorY - state.track.y - 52));
     syncPendulumBob();
     updateFrostValveTargetX();
+
+    // Separate non-overlapping rail bounds for Pendulum 2 (right half of vault)
+    const midX = (state.track.left + state.track.right) * 0.5;
+    const p2 = state.pendulum2;
+    p2.trackLeft = midX + 28;
+    p2.trackRight = state.track.right;
+    p2.pivotY = state.track.y;
+    p2.pivotX = clamp(p2.pivotX || (p2.trackLeft + p2.trackRight) * 0.5, p2.trackLeft, p2.trackRight);
+    p2.length = Math.min(state.height * 0.4, Math.max(130, floorY - state.track.y - 84));
+    const t2 = p2.notches > 1 ? p2.targetNotch / (p2.notches - 1) : 0.5;
+    p2.targetX = p2.trackLeft + t2 * (p2.trackRight - p2.trackLeft);
+    syncPendulum2Bob();
+
     initPlatforms();
     updateExitPosition();
+  }
+
+  function syncPendulum2Bob() {
+    const p2 = state.pendulum2;
+    p2.bobX = p2.pivotX + Math.sin(p2.angle) * p2.length;
+    p2.bobY = p2.pivotY + Math.cos(p2.angle) * p2.length;
   }
 
   function updateExitPosition() {
@@ -466,6 +515,19 @@
     state.pendulum.hitFlash = 0;
     syncPendulumBob();
 
+    const p2 = state.pendulum2;
+    p2.pivotX = (p2.trackLeft + p2.trackRight) * 0.5;
+    p2.pivotVx = 0;
+    p2.angle = -0.4;
+    p2.angularVel = 0;
+    p2.dragging = false;
+    p2.draggingPivot = false;
+    p2.hitFlash = 0;
+    p2.targetNotch = levelNum === 1 ? 1 : 2;
+    const t2 = p2.notches > 1 ? p2.targetNotch / (p2.notches - 1) : 0.5;
+    p2.targetX = p2.trackLeft + t2 * (p2.trackRight - p2.trackLeft);
+    syncPendulum2Bob();
+
     state.frostValve.targetNotch = levelNum === 1 ? 2 : 1;
     state.frostValve.targetAngle = 0;
     state.frostValve.charge = 0;
@@ -576,11 +638,21 @@
     if (state.mode !== GAME_STATES.PLAYING) return;
     const pos = getPointerPos(event);
     const p = state.pendulum;
+    const p2 = state.pendulum2;
 
+    const distToBob2 = Math.hypot(pos.x - p2.bobX, pos.y - p2.bobY);
+    const distToPivot2 = Math.hypot(pos.x - p2.pivotX, pos.y - p2.pivotY);
     const distToBob = Math.hypot(pos.x - p.bobX, pos.y - p.bobY);
     const distToPivot = Math.hypot(pos.x - p.pivotX, pos.y - p.pivotY);
 
-    if (distToBob <= p.bobRadius + 18) {
+    if (distToBob2 <= p2.bobRadius + 18) {
+      p2.dragging = true;
+      p2.lastDragAngle = p2.angle;
+      canvas.setPointerCapture(event.pointerId);
+    } else if (distToPivot2 <= 24) {
+      p2.draggingPivot = true;
+      canvas.setPointerCapture(event.pointerId);
+    } else if (distToBob <= p.bobRadius + 18) {
       p.dragging = true;
       p.lastDragAngle = p.angle;
       canvas.setPointerCapture(event.pointerId);
@@ -599,6 +671,27 @@
     }
     const pos = getPointerPos(event);
     const p = state.pendulum;
+    const p2 = state.pendulum2;
+
+    if (p2.dragging) {
+      const dx = pos.x - p2.pivotX;
+      const dy = Math.max(24, pos.y - p2.pivotY);
+      p2.lastDragAngle = p2.angle;
+      p2.angle = clamp(Math.atan2(dx, dy), -p2.maxAngle, p2.maxAngle);
+      p2.angularVel = 0;
+      syncPendulum2Bob();
+      canvas.style.cursor = "grabbing";
+      return;
+    }
+
+    if (p2.draggingPivot) {
+      const targetX = clamp(pos.x, p2.trackLeft, p2.trackRight);
+      p2.pivotVx = (targetX - p2.pivotX) * 12;
+      p2.pivotX = targetX;
+      syncPendulum2Bob();
+      canvas.style.cursor = "ew-resize";
+      return;
+    }
 
     if (p.dragging) {
       const dx = pos.x - p.pivotX;
@@ -623,10 +716,12 @@
 
     p.hoveringBob = Math.hypot(pos.x - p.bobX, pos.y - p.bobY) <= p.bobRadius + 14;
     p.hoveringPivot = Math.hypot(pos.x - p.pivotX, pos.y - p.pivotY) <= 22;
+    p2.hoveringBob = Math.hypot(pos.x - p2.bobX, pos.y - p2.bobY) <= p2.bobRadius + 14;
+    p2.hoveringPivot = Math.hypot(pos.x - p2.pivotX, pos.y - p2.pivotY) <= 22;
 
-    if (p.hoveringBob) {
+    if (p.hoveringBob || p2.hoveringBob) {
       canvas.style.cursor = "grab";
-    } else if (p.hoveringPivot) {
+    } else if (p.hoveringPivot || p2.hoveringPivot) {
       canvas.style.cursor = "ew-resize";
     } else {
       canvas.style.cursor = "default";
@@ -635,6 +730,7 @@
 
   function releaseDrag(event) {
     const p = state.pendulum;
+    const p2 = state.pendulum2;
     if (p.dragging) {
       // Impart release velocity based on recent drag motion
       p.angularVel = clamp((p.angle - p.lastDragAngle) * 28, -5.5, 5.5);
@@ -642,6 +738,13 @@
     }
     if (p.draggingPivot) {
       p.draggingPivot = false;
+    }
+    if (p2.dragging) {
+      p2.angularVel = clamp((p2.angle - p2.lastDragAngle) * 28, -5.5, 5.5);
+      p2.dragging = false;
+    }
+    if (p2.draggingPivot) {
+      p2.draggingPivot = false;
     }
     if (canvas.hasPointerCapture(event.pointerId)) {
       canvas.releasePointerCapture(event.pointerId);
@@ -852,13 +955,13 @@
       pl.hitCooldown = Math.max(0, pl.hitCooldown - dt);
       pl.hitFlash = Math.max(0, pl.hitFlash - dt * 3.5);
 
-      // --- Pendulum pivot keyboard controls (Q/E or J/L) ---
+      // --- Pendulum 1 pivot keyboard controls (Q/E only — independent of Pendulum 2) ---
       const p = state.pendulum;
       p.hitFlash = Math.max(0, p.hitFlash - dt * 3.5);
 
       let pivotInput = 0;
-      if (state.keys.KeyQ || state.keys.KeyJ) pivotInput -= 1;
-      if (state.keys.KeyE || state.keys.KeyL) pivotInput += 1;
+      if (state.keys.KeyQ) pivotInput -= 1;
+      if (state.keys.KeyE) pivotInput += 1;
 
       let pivotAccel = 0;
       if (!p.draggingPivot) {
@@ -889,6 +992,45 @@
       }
 
       syncPendulumBob();
+
+      // --- Pendulum 2 independent controls (J/L) & physics ---
+      const p2 = state.pendulum2;
+      p2.hitFlash = Math.max(0, p2.hitFlash - dt * 3.5);
+
+      let pivot2Input = 0;
+      if (state.keys.KeyJ) pivot2Input -= 1;
+      if (state.keys.KeyL) pivot2Input += 1;
+
+      let pivot2Accel = 0;
+      if (!p2.draggingPivot) {
+        const targetPivot2Vx = pivot2Input * 290;
+        const prevVx2 = p2.pivotVx;
+        p2.pivotVx += (targetPivot2Vx - p2.pivotVx) * Math.min(1, dt * 10);
+        pivot2Accel = (p2.pivotVx - prevVx2) / Math.max(dt, 0.001);
+        p2.pivotX = clamp(p2.pivotX + p2.pivotVx * dt, p2.trackLeft, p2.trackRight);
+      }
+
+      if (!p2.dragging) {
+        const angularAccel2 =
+          -(p2.gravity / p2.length) * Math.sin(p2.angle) -
+          (pivot2Accel / p2.length) * Math.cos(p2.angle) * 0.45;
+        p2.angularVel += angularAccel2 * dt;
+        p2.angularVel *= Math.pow(p2.damping, dt * 60);
+        p2.angle += p2.angularVel * dt;
+
+        if (p2.angle > p2.maxAngle) {
+          p2.angle = p2.maxAngle;
+          p2.angularVel *= -0.55;
+        } else if (p2.angle < -p2.maxAngle) {
+          p2.angle = -p2.maxAngle;
+          p2.angularVel *= -0.55;
+        }
+      }
+
+      syncPendulum2Bob();
+      p2.pivotAligned = Math.abs(p2.pivotX - p2.targetX) <= 38;
+      p2.angleAligned = Math.abs(p2.angle - p2.targetAngle) <= 0.28;
+      p2.aligned = p2.pivotAligned && p2.angleAligned;
 
       // --- Collision detection: Pendulum bob vs Player ---
       const dx = pl.x - p.bobX;
@@ -1819,6 +1961,71 @@
     ctx.restore();
   }
 
+  function drawPendulum2System() {
+    const p2 = state.pendulum2;
+    const y = p2.pivotY;
+
+    // Separate right rail track
+    ctx.fillStyle = "#161b33";
+    ctx.fillRect(p2.trackLeft - 10, y - 5, p2.trackRight - p2.trackLeft + 20, 10);
+    ctx.strokeStyle = p2.aligned ? "#34d399" : "rgba(167, 139, 250, 0.55)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(p2.trackLeft - 10, y - 5, p2.trackRight - p2.trackLeft + 20, 10);
+
+    // Alignment notch marker on Pendulum 2's rail
+    ctx.fillStyle = p2.pivotAligned ? "#34d399" : "#a78bfa";
+    ctx.beginPath();
+    ctx.arc(p2.targetX, y, 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Dashed swing arc
+    ctx.save();
+    ctx.strokeStyle = p2.aligned ? "rgba(52, 211, 153, 0.28)" : "rgba(167, 139, 250, 0.16)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 7]);
+    ctx.beginPath();
+    ctx.arc(p2.pivotX, p2.pivotY, p2.length, Math.PI * 0.5 - p2.maxAngle, Math.PI * 0.5 + p2.maxAngle);
+    ctx.stroke();
+    ctx.restore();
+
+    // Cable
+    ctx.strokeStyle = p2.dragging ? "#ffffff" : "rgba(196, 181, 253, 0.85)";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(p2.pivotX, p2.pivotY);
+    ctx.lineTo(p2.bobX, p2.bobY);
+    ctx.stroke();
+
+    // Pivot carriage
+    ctx.fillStyle = p2.hoveringPivot || p2.draggingPivot ? "#c4b5fd" : "#312e81";
+    ctx.strokeStyle = p2.aligned ? "#34d399" : "#a78bfa";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(p2.pivotX - 15, p2.pivotY - 10, 30, 20, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Bob weight (violet-ice cryo core)
+    const grad = ctx.createRadialGradient(p2.bobX - 6, p2.bobY - 6, 3, p2.bobX, p2.bobY, p2.bobRadius);
+    grad.addColorStop(0, p2.aligned ? "#d1fae5" : "#ede9fe");
+    grad.addColorStop(0.55, p2.aligned ? "#34d399" : "#8b5cf6");
+    grad.addColorStop(1, "#1e1b4b");
+
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(p2.bobX, p2.bobY, p2.bobRadius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = p2.hoveringBob || p2.dragging ? "#ffffff" : "#c4b5fd";
+    ctx.lineWidth = p2.hoveringBob || p2.dragging ? 3 : 2;
+    ctx.stroke();
+
+    // Alignment label under bob
+    ctx.font = "bold 10px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = p2.aligned ? "#34d399" : "#c4b5fd";
+    ctx.fillText(p2.aligned ? "P2 ALIGNED" : "P2 (J/L)", p2.bobX, p2.bobY + p2.bobRadius + 14);
+  }
+
   function render() {
     const { width: w, height: h } = state;
     const floorY = getFloorY();
@@ -1845,6 +2052,7 @@
       drawExitGate();
       drawPlatforms();
       drawPendulumSystem();
+      drawPendulum2System();
       drawPlayer();
       drawEffects();
     }
