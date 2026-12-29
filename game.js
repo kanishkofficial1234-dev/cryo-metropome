@@ -240,6 +240,10 @@
       x: state.track.left + span * r,
       width: Math.min(118, Math.max(76, span * 0.14)),
       seed: idx * 1.7 + 0.4,
+      cycleDuration: 6.0,
+      cycleOffset: idx * 2.0,
+      timer: (idx * 2.0) % 6.0,
+      state: "inactive", // "inactive" | "warning" | "active"
       branches: Array.from({ length: 5 }, (_, b) => ({
         angle: -0.9 + (b / 4) * 1.8,
         len: 18 + ((b * 13 + idx * 7) % 24),
@@ -898,6 +902,18 @@
           bubble.relX = 0.2 + Math.random() * 0.6;
         }
       }
+
+      // Predictable timed frost-fracture hazard cycles
+      for (const zone of state.frostCracks) {
+        zone.timer = (zone.timer + dt) % zone.cycleDuration;
+        if (zone.timer < 2.8) {
+          zone.state = "inactive";
+        } else if (zone.timer < 4.2) {
+          zone.state = "warning";
+        } else {
+          zone.state = "active";
+        }
+      }
     }
 
     if (state.mode === GAME_STATES.PLAYING) {
@@ -1543,37 +1559,83 @@
       ctx.stroke();
     }
 
-    // Brittle frost crack zones (visually distinct from safe solid ice)
+    // Brittle frost crack zones with timed inactive / warning / active states
     for (const zone of state.frostCracks) {
-      const pulse = 0.55 + Math.sin(state.time * 2.8 + zone.seed) * 0.3;
       const halfW = zone.width * 0.5;
+      const isWarning = zone.state === "warning";
+      const isActive = zone.state === "active";
 
-      // Danger warning surface glow
-      const dangerGrad = ctx.createRadialGradient(
-        zone.x,
-        floorY + 14,
-        6,
-        zone.x,
-        floorY + 18,
-        halfW * 1.15
-      );
-      dangerGrad.addColorStop(0, `rgba(251, 146, 60, ${0.26 * pulse})`);
-      dangerGrad.addColorStop(0.55, `rgba(248, 113, 113, ${0.14 * pulse})`);
-      dangerGrad.addColorStop(1, "rgba(248, 113, 113, 0)");
-      ctx.fillStyle = dangerGrad;
-      ctx.fillRect(zone.x - halfW * 1.2, floorY - 2, zone.width * 1.2, 64);
+      if (isActive) {
+        const pulse = 0.78 + Math.sin(state.time * 14 + zone.seed) * 0.22;
 
-      // Danger rim stripe along horizon edge
-      ctx.fillStyle = `rgba(251, 146, 60, ${0.55 * pulse})`;
-      ctx.fillRect(zone.x - halfW, floorY - 1, zone.width, 3);
+        // Intense crimson active hazard glow
+        const dangerGrad = ctx.createRadialGradient(
+          zone.x,
+          floorY + 10,
+          6,
+          zone.x,
+          floorY + 16,
+          halfW * 1.25
+        );
+        dangerGrad.addColorStop(0, `rgba(248, 113, 113, ${0.52 * pulse})`);
+        dangerGrad.addColorStop(0.55, `rgba(239, 68, 68, ${0.26 * pulse})`);
+        dangerGrad.addColorStop(1, "rgba(239, 68, 68, 0)");
+        ctx.fillStyle = dangerGrad;
+        ctx.fillRect(zone.x - halfW * 1.3, floorY - 18, zone.width * 1.3, 82);
 
-      // Animated jagged frost crack branches
+        // Bright active rim & vertical fissure vent shimmer
+        ctx.fillStyle = `rgba(254, 202, 202, ${0.95 * pulse})`;
+        ctx.fillRect(zone.x - halfW, floorY - 2, zone.width, 4);
+
+        ctx.fillStyle = `rgba(248, 113, 113, ${0.32 * pulse})`;
+        ctx.fillRect(zone.x - halfW * 0.85, floorY - 22, zone.width * 0.85, 22);
+
+        ctx.strokeStyle = `rgba(255, 237, 213, ${0.95 * pulse})`;
+        ctx.lineWidth = 2.4;
+      } else if (isWarning) {
+        const blink = 0.5 + 0.5 * Math.sin(state.time * 16 + zone.seed);
+        const warnProgress = (zone.timer - 2.8) / 1.4;
+
+        // Pulsing amber warning glow
+        const warnGrad = ctx.createRadialGradient(
+          zone.x,
+          floorY + 12,
+          6,
+          zone.x,
+          floorY + 16,
+          halfW * 1.15
+        );
+        warnGrad.addColorStop(0, `rgba(251, 191, 36, ${0.24 + 0.2 * blink})`);
+        warnGrad.addColorStop(1, "rgba(251, 146, 60, 0)");
+        ctx.fillStyle = warnGrad;
+        ctx.fillRect(zone.x - halfW * 1.2, floorY - 2, zone.width * 1.2, 64);
+
+        // Filling warning countdown bar along the horizon edge
+        ctx.fillStyle = "rgba(251, 146, 60, 0.3)";
+        ctx.fillRect(zone.x - halfW, floorY - 2, zone.width, 4);
+        ctx.fillStyle = `rgba(253, 224, 71, ${0.7 + 0.3 * blink})`;
+        ctx.fillRect(zone.x - halfW, floorY - 2, zone.width * warnProgress, 4);
+
+        ctx.strokeStyle = `rgba(253, 224, 71, ${0.55 + 0.4 * blink})`;
+        ctx.lineWidth = 1.8;
+      } else {
+        // Inactive safe state: cool subtle hairline fracture
+        ctx.fillStyle = "rgba(125, 211, 252, 0.22)";
+        ctx.fillRect(zone.x - halfW, floorY - 1, zone.width, 2);
+
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.38)";
+        ctx.lineWidth = 1.2;
+      }
+
+      // Draw jagged crack branches
       ctx.save();
-      ctx.strokeStyle = `rgba(254, 215, 170, ${0.65 * pulse})`;
-      ctx.lineWidth = 1.8;
       ctx.beginPath();
       for (const br of zone.branches) {
-        const stretch = 0.85 + Math.sin(state.time * 3.4 + br.phase) * 0.15;
+        const stretch = isActive
+          ? 1.0 + Math.sin(state.time * 10 + br.phase) * 0.12
+          : isWarning
+            ? 0.92 + Math.sin(state.time * 8 + br.phase) * 0.08
+            : 0.85;
         const bx = zone.x + Math.sin(br.angle) * br.len * 1.45 * stretch;
         const by = floorY + 6 + Math.abs(Math.cos(br.angle)) * br.len * 0.85 * stretch;
         const mx = (zone.x + bx) * 0.5 + Math.sin(br.phase) * 6;
