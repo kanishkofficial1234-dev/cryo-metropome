@@ -54,19 +54,28 @@
       right: 680,
       y: 90,
     },
-    // Player character on the floor track
+    // Player character on the floor / platforms
     player: {
       x: 400,
       y: 500,
       vx: 0,
+      vy: 0,
       radius: 22,
       height: 54,
       speed: 320,
+      jumpVelocity: -490,
+      gravity: 1180,
+      grounded: true,
+      onPlatformId: null,
       facing: 1,
       hitCooldown: 0,
       hitFlash: 0,
       bobPhase: 0,
     },
+    // Moving platforms controlled by the metronome mechanism
+    platforms: [],
+    platformSyncPhase: 0,
+    platformSyncActive: false,
     // Pendulum assembly on the overhead rail
     pendulum: {
       pivotX: 400,
@@ -136,6 +145,65 @@
     state.pendulum.length = Math.min(state.height * 0.48, Math.max(150, floorY - state.track.y - 52));
     syncPendulumBob();
     updateFrostValveTargetX();
+    initPlatforms();
+  }
+
+  function initPlatforms() {
+    const floorY = getFloorY();
+    const span = state.track.right - state.track.left;
+    const platW = Math.min(148, Math.max(96, span * 0.19));
+    const platH = 16;
+
+    state.platforms = [
+      {
+        id: "left-lift",
+        width: platW,
+        height: platH,
+        baseX: state.track.left + span * 0.22,
+        baseY: floorY - 92,
+        x: state.track.left + span * 0.22,
+        y: floorY - 92,
+        prevX: state.track.left + span * 0.22,
+        prevY: floorY - 92,
+        dx: 0,
+        dy: 0,
+        ampX: 0,
+        ampY: 56,
+        phaseOffset: 0,
+      },
+      {
+        id: "center-bridge",
+        width: platW * 1.15,
+        height: platH,
+        baseX: state.track.left + span * 0.5,
+        baseY: floorY - 148,
+        x: state.track.left + span * 0.5,
+        y: floorY - 148,
+        prevX: state.track.left + span * 0.5,
+        prevY: floorY - 148,
+        dx: 0,
+        dy: 0,
+        ampX: Math.min(110, span * 0.16),
+        ampY: 0,
+        phaseOffset: Math.PI * 0.5,
+      },
+      {
+        id: "right-lift",
+        width: platW,
+        height: platH,
+        baseX: state.track.left + span * 0.78,
+        baseY: floorY - 92,
+        x: state.track.left + span * 0.78,
+        y: floorY - 92,
+        prevX: state.track.left + span * 0.78,
+        prevY: floorY - 92,
+        dx: 0,
+        dy: 0,
+        ampX: 0,
+        ampY: 56,
+        phaseOffset: Math.PI,
+      },
+    ];
   }
 
   function getNotchX(notchIndex) {
@@ -254,8 +322,15 @@
 
     state.player.x = state.width * 0.5;
     state.player.vx = 0;
+    state.player.vy = 0;
+    state.player.grounded = true;
+    state.player.onPlatformId = null;
+    state.player.y = getFloorY() - state.player.height * 0.5;
     state.player.hitCooldown = 0;
     state.player.hitFlash = 0;
+    state.platformSyncPhase = 0;
+    state.platformSyncActive = false;
+    initPlatforms();
 
     state.pendulum.pivotX = state.width * 0.5;
     state.pendulum.pivotVx = 0;
@@ -487,8 +562,12 @@
       state.pulseFlash = Math.max(0, state.pulseFlash - dt * 2.8);
       state.shakeTime = Math.max(0, state.shakeTime - dt);
 
-      // --- Player horizontal movement along floor track ---
+      // --- Player horizontal & vertical movement ---
       const pl = state.player;
+      const floorY = getFloorY();
+      const halfH = pl.height * 0.5;
+      const prevBottom = pl.y + halfH;
+
       let moveInput = 0;
       if (state.keys.KeyA || state.keys.ArrowLeft) moveInput -= 1;
       if (state.keys.KeyD || state.keys.ArrowRight) moveInput += 1;
@@ -501,7 +580,94 @@
         pl.vx *= Math.pow(0.001, dt);
       }
 
+      // Jump with W or ArrowUp when grounded
+      if ((state.keys.KeyW || state.keys.ArrowUp) && pl.grounded) {
+        pl.vy = pl.jumpVelocity;
+        pl.grounded = false;
+        pl.onPlatformId = null;
+      }
+
+      // --- Metronome-Synchronized Moving Platforms ---
+      const fv = state.frostValve;
+      // Platforms move consistently in sync when the pendulum is aligned or during activation burst
+      state.platformSyncActive = fv.aligned || fv.activationFlash > 0.05;
+      const phaseRate = (state.bpm / 60) * Math.PI * (state.platformSyncActive ? 1.0 : 0.28);
+      state.platformSyncPhase += dt * phaseRate;
+
+      let ridingPlat = null;
+      for (const plat of state.platforms) {
+        plat.prevX = plat.x;
+        plat.prevY = plat.y;
+
+        const targetOffset = Math.sin(state.platformSyncPhase + plat.phaseOffset);
+        const smoothX = plat.baseX + targetOffset * plat.ampX;
+        const smoothY = plat.baseY + targetOffset * plat.ampY;
+
+        // Smooth interpolation for consistent, jitter-free animation
+        const lerpAmt = Math.min(1, dt * 8.5);
+        plat.x += (smoothX - plat.x) * lerpAmt;
+        plat.y += (smoothY - plat.y) * lerpAmt;
+        plat.dx = plat.x - plat.prevX;
+        plat.dy = plat.y - plat.prevY;
+
+        if (pl.onPlatformId === plat.id && pl.grounded) {
+          ridingPlat = plat;
+        }
+      }
+
+      // Carry player smoothly with the platform they are standing on
+      if (ridingPlat) {
+        pl.x += ridingPlat.dx;
+        pl.y = ridingPlat.y - halfH;
+      }
+
+      // Integrate horizontal position within track boundaries
       pl.x = clamp(pl.x + pl.vx * dt, state.track.left, state.track.right);
+
+      // Integrate vertical motion with gravity
+      if (!pl.grounded || !ridingPlat) {
+        pl.vy += pl.gravity * dt;
+        pl.y += pl.vy * dt;
+      }
+
+      const currBottom = pl.y + halfH;
+      let landed = false;
+
+      // Swept top-surface collision against moving platforms (prevents falling/passing through)
+      if (pl.vy >= 0) {
+        for (const plat of state.platforms) {
+          const withinX =
+            pl.x + pl.radius * 0.65 > plat.x - plat.width * 0.5 &&
+            pl.x - pl.radius * 0.65 < plat.x + plat.width * 0.5;
+          const platTopPrev = plat.prevY;
+          const platTopCurr = plat.y;
+
+          if (withinX && prevBottom <= platTopPrev + 8 && currBottom >= platTopCurr) {
+            pl.y = platTopCurr - halfH;
+            pl.vy = 0;
+            pl.grounded = true;
+            pl.onPlatformId = plat.id;
+            landed = true;
+            break;
+          }
+        }
+      }
+
+      // Floor collision (solid bottom boundary)
+      if (!landed && pl.y + halfH >= floorY) {
+        pl.y = floorY - halfH;
+        pl.vy = 0;
+        pl.grounded = true;
+        pl.onPlatformId = null;
+        landed = true;
+      }
+
+      // If walking off the edge of a platform, start falling
+      if (!landed) {
+        pl.grounded = false;
+        pl.onPlatformId = null;
+      }
+
       pl.hitCooldown = Math.max(0, pl.hitCooldown - dt);
       pl.hitFlash = Math.max(0, pl.hitFlash - dt * 3.5);
 
@@ -609,7 +775,6 @@
       }
 
       // --- Frost-Valve & Metronome Alignment Check ---
-      const fv = state.frostValve;
       fv.activationFlash = Math.max(0, fv.activationFlash - dt * 1.4);
       fv.cooldown = Math.max(0, fv.cooldown - dt);
 
@@ -1037,6 +1202,64 @@
     ctx.stroke();
   }
 
+  function drawPlatforms() {
+    const syncColor = state.platformSyncActive ? "#34d399" : "#38bdf8";
+
+    for (const plat of state.platforms) {
+      const left = plat.x - plat.width * 0.5;
+      const top = plat.y;
+
+      // Guide track line for each platform's movement range
+      ctx.save();
+      ctx.strokeStyle = "rgba(125, 211, 252, 0.14)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 6]);
+      ctx.beginPath();
+      ctx.moveTo(plat.baseX - plat.ampX, plat.baseY - plat.ampY + plat.height * 0.5);
+      ctx.lineTo(plat.baseX + plat.ampX, plat.baseY + plat.ampY + plat.height * 0.5);
+      ctx.stroke();
+      ctx.restore();
+
+      // Platform glow underneath when synced
+      const glow = ctx.createRadialGradient(
+        plat.x,
+        top + plat.height,
+        6,
+        plat.x,
+        top + plat.height,
+        plat.width * 0.65
+      );
+      glow.addColorStop(
+        0,
+        state.platformSyncActive
+          ? "rgba(52, 211, 153, 0.28)"
+          : "rgba(56, 189, 248, 0.16)"
+      );
+      glow.addColorStop(1, "rgba(56, 189, 248, 0)");
+      ctx.fillStyle = glow;
+      ctx.fillRect(left - 24, top, plat.width + 48, 44);
+
+      // Platform steel/ice body
+      ctx.fillStyle = "#0a2a40";
+      ctx.strokeStyle = syncColor;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(left, top, plat.width, plat.height, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Top frosted grip strip
+      ctx.fillStyle = state.platformSyncActive ? "#6ee7b7" : "#bae6fd";
+      ctx.fillRect(left + 8, top + 2, plat.width - 16, 4);
+
+      // Center metronome sync beacon
+      ctx.fillStyle = syncColor;
+      ctx.beginPath();
+      ctx.arc(plat.x, top + plat.height * 0.5 + 2, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   function drawPlayer() {
     const pl = state.player;
     const floorY = getFloorY();
@@ -1256,6 +1479,7 @@
 
     if (state.mode !== GAME_STATES.MENU) {
       drawFrostValve();
+      drawPlatforms();
       drawPendulumSystem();
       drawPlayer();
       drawEffects();
