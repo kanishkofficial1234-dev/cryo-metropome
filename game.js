@@ -162,6 +162,8 @@
     lightningTimer: 2.5,
     lightningFlash: 0,
     lightningX: 0.5,
+    // Brittle frost crack zones on the ice floor (visual hazard distinction)
+    frostCracks: [],
     // Frost-Valve & Metronome Alignment System
     frostValve: {
       notches: 5,
@@ -228,6 +230,22 @@
 
     initPlatforms();
     updateExitPosition();
+    initFrostCracks();
+  }
+
+  function initFrostCracks() {
+    const span = state.track.right - state.track.left;
+    const ratios = state.level === 1 ? [0.34, 0.66] : [0.22, 0.5, 0.78];
+    state.frostCracks = ratios.map((r, idx) => ({
+      x: state.track.left + span * r,
+      width: Math.min(118, Math.max(76, span * 0.14)),
+      seed: idx * 1.7 + 0.4,
+      branches: Array.from({ length: 5 }, (_, b) => ({
+        angle: -0.9 + (b / 4) * 1.8,
+        len: 18 + ((b * 13 + idx * 7) % 24),
+        phase: b * 1.1 + idx,
+      })),
+    }));
   }
 
   function syncPendulum2Bob() {
@@ -1523,6 +1541,50 @@
       ctx.moveTo(vanishX + i * (w * 0.06), floorY);
       ctx.lineTo(vanishX + i * (w * 0.18), h);
       ctx.stroke();
+    }
+
+    // Brittle frost crack zones (visually distinct from safe solid ice)
+    for (const zone of state.frostCracks) {
+      const pulse = 0.55 + Math.sin(state.time * 2.8 + zone.seed) * 0.3;
+      const halfW = zone.width * 0.5;
+
+      // Danger warning surface glow
+      const dangerGrad = ctx.createRadialGradient(
+        zone.x,
+        floorY + 14,
+        6,
+        zone.x,
+        floorY + 18,
+        halfW * 1.15
+      );
+      dangerGrad.addColorStop(0, `rgba(251, 146, 60, ${0.26 * pulse})`);
+      dangerGrad.addColorStop(0.55, `rgba(248, 113, 113, ${0.14 * pulse})`);
+      dangerGrad.addColorStop(1, "rgba(248, 113, 113, 0)");
+      ctx.fillStyle = dangerGrad;
+      ctx.fillRect(zone.x - halfW * 1.2, floorY - 2, zone.width * 1.2, 64);
+
+      // Danger rim stripe along horizon edge
+      ctx.fillStyle = `rgba(251, 146, 60, ${0.55 * pulse})`;
+      ctx.fillRect(zone.x - halfW, floorY - 1, zone.width, 3);
+
+      // Animated jagged frost crack branches
+      ctx.save();
+      ctx.strokeStyle = `rgba(254, 215, 170, ${0.65 * pulse})`;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      for (const br of zone.branches) {
+        const stretch = 0.85 + Math.sin(state.time * 3.4 + br.phase) * 0.15;
+        const bx = zone.x + Math.sin(br.angle) * br.len * 1.45 * stretch;
+        const by = floorY + 6 + Math.abs(Math.cos(br.angle)) * br.len * 0.85 * stretch;
+        const mx = (zone.x + bx) * 0.5 + Math.sin(br.phase) * 6;
+        const my = (floorY + 4 + by) * 0.5;
+
+        ctx.moveTo(zone.x, floorY + 2);
+        ctx.lineTo(mx, my);
+        ctx.lineTo(bx, by);
+      }
+      ctx.stroke();
+      ctx.restore();
     }
   }
 
