@@ -174,11 +174,15 @@
       interval: 10.0, // seconds between full EMP cycles
       warnDuration: 2.0, // seconds of warning before discharge
       activeDuration: 1.1, // seconds of active electrical discharge
+      lockDuration: 3.5, // seconds most recently used switch stays locked
       timer: 0,
       state: "idle", // "idle" | "warning" | "active"
       flash: 0,
       arcs: [],
     },
+    lastUsedSwitch: 1, // 1 = Pendulum 1, 2 = Pendulum 2
+    lockedSwitch: null, // null | 1 | 2
+    lockTimer: 0,
     // Frost-Valve & Metronome Alignment System
     frostValve: {
       notches: 5,
@@ -250,6 +254,9 @@
     state.emp.state = "idle";
     state.emp.flash = 0;
     state.emp.arcs = [];
+    state.lastUsedSwitch = 1;
+    state.lockedSwitch = null;
+    state.lockTimer = 0;
   }
 
   function initFrostCracks() {
@@ -613,6 +620,9 @@
     state.emp.state = "idle";
     state.emp.flash = 0;
     state.emp.arcs = [];
+    state.lastUsedSwitch = 1;
+    state.lockedSwitch = null;
+    state.lockTimer = 0;
 
     state.pendulum.pivotX = state.width * 0.5;
     state.pendulum.pivotVx = 0;
@@ -765,19 +775,23 @@
     const distToBob = Math.hypot(pos.x - p.bobX, pos.y - p.bobY);
     const distToPivot = Math.hypot(pos.x - p.pivotX, pos.y - p.pivotY);
 
-    if (distToBob2 <= p2.bobRadius + 18) {
+    if (distToBob2 <= p2.bobRadius + 18 && state.lockedSwitch !== 2) {
       p2.dragging = true;
       p2.lastDragAngle = p2.angle;
+      state.lastUsedSwitch = 2;
       canvas.setPointerCapture(event.pointerId);
-    } else if (distToPivot2 <= 24) {
+    } else if (distToPivot2 <= 24 && state.lockedSwitch !== 2) {
       p2.draggingPivot = true;
+      state.lastUsedSwitch = 2;
       canvas.setPointerCapture(event.pointerId);
-    } else if (distToBob <= p.bobRadius + 18) {
+    } else if (distToBob <= p.bobRadius + 18 && state.lockedSwitch !== 1) {
       p.dragging = true;
       p.lastDragAngle = p.angle;
+      state.lastUsedSwitch = 1;
       canvas.setPointerCapture(event.pointerId);
-    } else if (distToPivot <= 26) {
+    } else if (distToPivot <= 26 && state.lockedSwitch !== 1) {
       p.draggingPivot = true;
+      state.lastUsedSwitch = 1;
       canvas.setPointerCapture(event.pointerId);
     } else {
       triggerPulse();
@@ -983,6 +997,22 @@
         if (emp.state !== "active") {
           emp.state = "active";
           emp.flash = 1;
+          // Temporarily lock the most recently used switch
+          state.lockedSwitch = state.lastUsedSwitch;
+          state.lockTimer = emp.lockDuration;
+          if (state.lockedSwitch === 1) {
+            state.pendulum.dragging = false;
+            state.pendulum.draggingPivot = false;
+          } else {
+            state.pendulum2.dragging = false;
+            state.pendulum2.draggingPivot = false;
+          }
+          spawnFloatingText(
+            state.lockedSwitch === 1 ? state.pendulum.pivotX : state.pendulum2.pivotX,
+            state.track.y - 18,
+            `P${state.lockedSwitch} LOCKED!`,
+            "#fde047"
+          );
           // Generate jagged electrical arcs spanning the vault
           emp.arcs = Array.from({ length: 4 }, (_, i) => {
             const y = state.height * (0.2 + i * 0.16);
@@ -1131,13 +1161,24 @@
       pl.hitCooldown = Math.max(0, pl.hitCooldown - dt);
       pl.hitFlash = Math.max(0, pl.hitFlash - dt * 3.5);
 
+      // --- EMP switch lock countdown ---
+      if (state.lockTimer > 0) {
+        state.lockTimer = Math.max(0, state.lockTimer - dt);
+        if (state.lockTimer === 0) {
+          state.lockedSwitch = null;
+        }
+      }
+
       // --- Pendulum 1 pivot keyboard controls (Q/E only — independent of Pendulum 2) ---
       const p = state.pendulum;
       p.hitFlash = Math.max(0, p.hitFlash - dt * 3.5);
 
       let pivotInput = 0;
-      if (state.keys.KeyQ) pivotInput -= 1;
-      if (state.keys.KeyE) pivotInput += 1;
+      if (state.lockedSwitch !== 1) {
+        if (state.keys.KeyQ) pivotInput -= 1;
+        if (state.keys.KeyE) pivotInput += 1;
+        if (pivotInput !== 0) state.lastUsedSwitch = 1;
+      }
 
       let pivotAccel = 0;
       if (!p.draggingPivot) {
@@ -1174,8 +1215,11 @@
       p2.hitFlash = Math.max(0, p2.hitFlash - dt * 3.5);
 
       let pivot2Input = 0;
-      if (state.keys.KeyJ) pivot2Input -= 1;
-      if (state.keys.KeyL) pivot2Input += 1;
+      if (state.lockedSwitch !== 2) {
+        if (state.keys.KeyJ) pivot2Input -= 1;
+        if (state.keys.KeyL) pivot2Input += 1;
+        if (pivot2Input !== 0) state.lastUsedSwitch = 2;
+      }
 
       let pivot2Accel = 0;
       if (!p2.draggingPivot) {
@@ -1912,13 +1956,33 @@
     ctx.stroke();
 
     // Pivot carriage
-    ctx.fillStyle = p.hoveringPivot || p.draggingPivot ? "#67e8f9" : "#164e63";
-    ctx.strokeStyle = "#a5f3fc";
-    ctx.lineWidth = 2;
+    const p1Locked = state.lockedSwitch === 1;
+    ctx.fillStyle = p1Locked
+      ? "#854d0e"
+      : p.hoveringPivot || p.draggingPivot
+        ? "#67e8f9"
+        : "#164e63";
+    ctx.strokeStyle = p1Locked ? "#fde047" : "#a5f3fc";
+    ctx.lineWidth = p1Locked ? 3 : 2;
     ctx.beginPath();
     ctx.roundRect(p.pivotX - 18, p.pivotY - 12, 36, 24, 6);
     ctx.fill();
     ctx.stroke();
+
+    if (p1Locked) {
+      const eGlow = ctx.createRadialGradient(p.pivotX, p.pivotY, 4, p.pivotX, p.pivotY, 38);
+      eGlow.addColorStop(0, "rgba(253, 224, 71, 0.65)");
+      eGlow.addColorStop(1, "rgba(56, 189, 248, 0)");
+      ctx.fillStyle = eGlow;
+      ctx.beginPath();
+      ctx.arc(p.pivotX, p.pivotY, 38, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.font = "bold 10px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#fde047";
+      ctx.fillText(`LOCKED ${state.lockTimer.toFixed(1)}s`, p.pivotX, p.pivotY - 18);
+    }
 
     // Bob ambient glow
     const glow = ctx.createRadialGradient(p.bobX, p.bobY, 6, p.bobX, p.bobY, p.bobRadius * 2.2);
@@ -2338,13 +2402,33 @@
     ctx.stroke();
 
     // Pivot carriage
-    ctx.fillStyle = p2.hoveringPivot || p2.draggingPivot ? "#c4b5fd" : "#312e81";
-    ctx.strokeStyle = p2.aligned ? "#34d399" : "#a78bfa";
-    ctx.lineWidth = 2;
+    const p2Locked = state.lockedSwitch === 2;
+    ctx.fillStyle = p2Locked
+      ? "#854d0e"
+      : p2.hoveringPivot || p2.draggingPivot
+        ? "#c4b5fd"
+        : "#312e81";
+    ctx.strokeStyle = p2Locked ? "#fde047" : p2.aligned ? "#34d399" : "#a78bfa";
+    ctx.lineWidth = p2Locked ? 3 : 2;
     ctx.beginPath();
     ctx.roundRect(p2.pivotX - 15, p2.pivotY - 10, 30, 20, 5);
     ctx.fill();
     ctx.stroke();
+
+    if (p2Locked) {
+      const eGlow2 = ctx.createRadialGradient(p2.pivotX, p2.pivotY, 4, p2.pivotX, p2.pivotY, 36);
+      eGlow2.addColorStop(0, "rgba(253, 224, 71, 0.65)");
+      eGlow2.addColorStop(1, "rgba(167, 139, 250, 0)");
+      ctx.fillStyle = eGlow2;
+      ctx.beginPath();
+      ctx.arc(p2.pivotX, p2.pivotY, 36, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.font = "bold 10px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#fde047";
+      ctx.fillText(`LOCKED ${state.lockTimer.toFixed(1)}s`, p2.pivotX, p2.pivotY - 16);
+    }
 
     // Bob weight (violet-ice cryo core)
     const grad = ctx.createRadialGradient(p2.bobX - 6, p2.bobY - 6, 3, p2.bobX, p2.bobY, p2.bobRadius);
