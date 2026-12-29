@@ -116,6 +116,14 @@
     floatingTexts: [],
     shakeTime: 0,
     shakeMagnitude: 0,
+    // Smooth level transition fade
+    transitionAlpha: 0,
+    transitionTargetLevel: null,
+    transitionPhase: "idle", // "idle" | "out" | "in"
+    // Ambient lightning arc state (Level 2)
+    lightningTimer: 2.5,
+    lightningFlash: 0,
+    lightningX: 0.5,
     // Frost-Valve & Metronome Alignment System
     frostValve: {
       notches: 5,
@@ -172,8 +180,14 @@
   }
 
   function updateExitPosition() {
-    state.exit.x = state.track.right - 22;
-    state.exit.y = getFloorY() - state.exit.height;
+    if (state.level === 2) {
+      // Elevated exit perched above the final upper-right ledge
+      state.exit.x = state.track.right - 28;
+      state.exit.y = getFloorY() - 210 - state.exit.height;
+    } else {
+      state.exit.x = state.track.right - 22;
+      state.exit.y = getFloorY() - state.exit.height;
+    }
   }
 
   function initPlatforms() {
@@ -181,6 +195,77 @@
     const span = state.track.right - state.track.left;
     const platW = Math.min(148, Math.max(96, span * 0.19));
     const platH = 16;
+
+    if (state.level === 2) {
+      // Second vault: stepped zig-zag ascent to the elevated Exit Gate
+      state.platforms = [
+        {
+          id: "v2-step-1",
+          width: platW * 0.95,
+          height: platH,
+          baseX: state.track.left + span * 0.16,
+          baseY: floorY - 76,
+          x: state.track.left + span * 0.16,
+          y: floorY - 76,
+          prevX: state.track.left + span * 0.16,
+          prevY: floorY - 76,
+          dx: 0,
+          dy: 0,
+          ampX: Math.min(48, span * 0.08),
+          ampY: 0,
+          phaseOffset: 0,
+        },
+        {
+          id: "v2-lift-2",
+          width: platW * 0.9,
+          height: platH,
+          baseX: state.track.left + span * 0.44,
+          baseY: floorY - 134,
+          x: state.track.left + span * 0.44,
+          y: floorY - 134,
+          prevX: state.track.left + span * 0.44,
+          prevY: floorY - 134,
+          dx: 0,
+          dy: 0,
+          ampX: 0,
+          ampY: 54,
+          phaseOffset: Math.PI * 0.5,
+        },
+        {
+          id: "v2-bridge-3",
+          width: platW * 1.05,
+          height: platH,
+          baseX: state.track.left + span * 0.68,
+          baseY: floorY - 178,
+          x: state.track.left + span * 0.68,
+          y: floorY - 178,
+          prevX: state.track.left + span * 0.68,
+          prevY: floorY - 178,
+          dx: 0,
+          dy: 0,
+          ampX: Math.min(72, span * 0.1),
+          ampY: 18,
+          phaseOffset: Math.PI,
+        },
+        {
+          id: "v2-exit-ledge",
+          width: 112,
+          height: platH,
+          baseX: state.track.right - 28,
+          baseY: floorY - 210,
+          x: state.track.right - 28,
+          y: floorY - 210,
+          prevX: state.track.right - 28,
+          prevY: floorY - 210,
+          dx: 0,
+          dy: 0,
+          ampX: 0,
+          ampY: 0,
+          phaseOffset: 0,
+        },
+      ];
+      return;
+    }
 
     state.platforms = [
       {
@@ -473,7 +558,17 @@
   restartBtn.addEventListener("click", () => startLevel(state.level));
   menuBtn.addEventListener("click", () => setMode(GAME_STATES.MENU));
   returnMenuBtn.addEventListener("click", () => setMode(GAME_STATES.MENU));
-  nextLevelBtn.addEventListener("click", () => startLevel(state.level === 1 ? 2 : 1));
+  function beginLevelTransition(levelNum) {
+    if (state.transitionPhase !== "idle") return;
+    state.transitionTargetLevel = levelNum;
+    state.transitionPhase = "out";
+    state.transitionAlpha = 0;
+    levelCompleteMenu.classList.add("hidden");
+  }
+
+  nextLevelBtn.addEventListener("click", () =>
+    beginLevelTransition(state.level === 1 ? 2 : 1)
+  );
   replayLevelBtn.addEventListener("click", () => startLevel(state.level));
   completeMenuBtn.addEventListener("click", () => setMode(GAME_STATES.MENU));
 
@@ -583,8 +678,32 @@
   // ---------------------------------------------------------------------------
   function update(dt) {
     // Keep the vault background alive even on the main menu
+    if (state.transitionPhase === "out") {
+      state.transitionAlpha = Math.min(1, state.transitionAlpha + dt * 2.4);
+      if (state.transitionAlpha >= 1) {
+        startLevel(state.transitionTargetLevel);
+        state.transitionPhase = "in";
+      }
+    } else if (state.transitionPhase === "in") {
+      state.transitionAlpha = Math.max(0, state.transitionAlpha - dt * 1.9);
+      if (state.transitionAlpha <= 0) {
+        state.transitionPhase = "idle";
+      }
+    }
+
     if (state.mode !== GAME_STATES.PAUSED) {
       state.time += dt;
+
+      // Ambient cryo-lightning arc in Level 2
+      if (state.level === 2) {
+        state.lightningFlash = Math.max(0, state.lightningFlash - dt * 3.8);
+        state.lightningTimer -= dt;
+        if (state.lightningTimer <= 0) {
+          state.lightningFlash = 0.85;
+          state.lightningX = 0.18 + Math.random() * 0.64;
+          state.lightningTimer = 2.6 + Math.random() * 3.2;
+        }
+      }
 
       const beatsPerSecond = state.bpm / 60;
       state.beatPhase = (state.beatPhase + dt * beatsPerSecond) % 1;
@@ -916,12 +1035,104 @@
       h * 0.5,
       Math.max(w, h) * 0.85
     );
-    grad.addColorStop(0, "#103a52");
-    grad.addColorStop(0.45, "#082032");
-    grad.addColorStop(1, "#020b14");
+    if (state.level === 2) {
+      // Deeper glacial-indigo palette for the second vault
+      grad.addColorStop(0, "#1c335e");
+      grad.addColorStop(0.45, "#0d1b38");
+      grad.addColorStop(1, "#040814");
+    } else {
+      grad.addColorStop(0, "#103a52");
+      grad.addColorStop(0.45, "#082032");
+      grad.addColorStop(1, "#020b14");
+    }
 
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
+  }
+
+  function drawVault2Machinery(w, h, floorY) {
+    // Diagonal volumetric spotlight shafts from ceiling vents
+    const beamOffsets = [0.22, 0.52, 0.8];
+    for (const ratio of beamOffsets) {
+      const bx = w * ratio;
+      const beamGrad = ctx.createLinearGradient(bx, h * 0.08, bx - 90, floorY);
+      beamGrad.addColorStop(0, "rgba(125, 211, 252, 0.12)");
+      beamGrad.addColorStop(1, "rgba(125, 211, 252, 0)");
+      ctx.fillStyle = beamGrad;
+      ctx.beginPath();
+      ctx.moveTo(bx - 28, h * 0.08);
+      ctx.lineTo(bx + 28, h * 0.08);
+      ctx.lineTo(bx + 90, floorY);
+      ctx.lineTo(bx - 110, floorY);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Two large frozen coolant turbines on the back wall
+    const turbinePositions = [0.28, 0.72];
+    const turbineR = Math.min(72, w * 0.085);
+    const turbineY = floorY * 0.52;
+
+    turbinePositions.forEach((ratio, idx) => {
+      const tx = w * ratio;
+      ctx.save();
+      ctx.translate(tx, turbineY);
+
+      // Outer steel housing
+      ctx.fillStyle = "rgba(8, 22, 46, 0.85)";
+      ctx.strokeStyle = "rgba(147, 197, 253, 0.3)";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, turbineR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Rotating frozen turbine blades
+      ctx.save();
+      ctx.rotate(state.time * (idx === 0 ? 0.55 : -0.45));
+      ctx.fillStyle = "rgba(56, 189, 248, 0.28)";
+      for (let b = 0; b < 6; b++) {
+        ctx.rotate(Math.PI / 3);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(-10, -turbineR + 12);
+        ctx.lineTo(14, -turbineR + 18);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Glowing turbine core
+      ctx.fillStyle = "#67e8f9";
+      ctx.beginPath();
+      ctx.arc(0, 0, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+
+    // Overhead cryo pipes
+    ctx.fillStyle = "#0b1a33";
+    ctx.fillRect(0, h * 0.19, w, 12);
+    ctx.fillStyle = "rgba(125, 211, 252, 0.22)";
+    ctx.fillRect(0, h * 0.19 + 2, w, 3);
+
+    // Occasional cryo-lightning arc from overhead pipe
+    if (state.lightningFlash > 0.05) {
+      const lx = w * state.lightningX;
+      ctx.save();
+      ctx.strokeStyle = `rgba(186, 230, 253, ${state.lightningFlash})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(lx, h * 0.08);
+      ctx.lineTo(lx - 18, h * 0.22);
+      ctx.lineTo(lx + 14, h * 0.36);
+      ctx.lineTo(lx - 10, h * 0.5);
+      ctx.stroke();
+
+      ctx.fillStyle = `rgba(165, 243, 252, ${state.lightningFlash * 0.12})`;
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
   }
 
   function drawVaultArchitecture(w, h, floorY) {
@@ -1621,7 +1832,11 @@
 
     drawBackgroundGradient(w, h);
     drawVaultArchitecture(w, h, floorY);
-    drawCryoPods(w, h, floorY);
+    if (state.level === 2) {
+      drawVault2Machinery(w, h, floorY);
+    } else {
+      drawCryoPods(w, h, floorY);
+    }
     drawIceFloor(w, h, floorY);
     drawIcicles(h);
 
@@ -1635,6 +1850,12 @@
     }
 
     drawMistAndSnow();
+
+    // Frosted transition overlay between Level 1 and Level 2
+    if (state.transitionAlpha > 0.01) {
+      ctx.fillStyle = `rgba(165, 243, 252, ${state.transitionAlpha * 0.92})`;
+      ctx.fillRect(0, 0, w, h);
+    }
     ctx.restore();
   }
 
