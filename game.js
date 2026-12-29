@@ -169,6 +169,16 @@
     lightningX: 0.5,
     // Brittle frost crack zones on the ice floor (visual hazard distinction)
     frostCracks: [],
+    // Periodic EMP pulse system (configurable timer, non-blocking)
+    emp: {
+      interval: 10.0, // seconds between full EMP cycles
+      warnDuration: 2.0, // seconds of warning before discharge
+      activeDuration: 1.1, // seconds of active electrical discharge
+      timer: 0,
+      state: "idle", // "idle" | "warning" | "active"
+      flash: 0,
+      arcs: [],
+    },
     // Frost-Valve & Metronome Alignment System
     frostValve: {
       notches: 5,
@@ -236,6 +246,10 @@
     initPlatforms();
     updateExitPosition();
     initFrostCracks();
+    state.emp.timer = 0;
+    state.emp.state = "idle";
+    state.emp.flash = 0;
+    state.emp.arcs = [];
   }
 
   function initFrostCracks() {
@@ -595,6 +609,10 @@
     initPlatforms();
     updateExitPosition();
     initFrostCracks();
+    state.emp.timer = 0;
+    state.emp.state = "idle";
+    state.emp.flash = 0;
+    state.emp.arcs = [];
 
     state.pendulum.pivotX = state.width * 0.5;
     state.pendulum.pivotVx = 0;
@@ -953,6 +971,31 @@
         } else {
           zone.state = "active";
         }
+      }
+
+      // Periodic EMP pulse timer (non-blocking inside main loop)
+      const emp = state.emp;
+      emp.timer = (emp.timer + dt) % emp.interval;
+      const warnStart = emp.interval - emp.warnDuration - emp.activeDuration;
+      const activeStart = emp.interval - emp.activeDuration;
+
+      if (emp.timer >= activeStart) {
+        if (emp.state !== "active") {
+          emp.state = "active";
+          emp.flash = 1;
+          // Generate jagged electrical arcs spanning the vault
+          emp.arcs = Array.from({ length: 4 }, (_, i) => {
+            const y = state.height * (0.2 + i * 0.16);
+            return { y, seed: Math.random() * 100 };
+          });
+        }
+        emp.flash = Math.max(0.25, emp.flash - dt * 1.1);
+      } else if (emp.timer >= warnStart) {
+        emp.state = "warning";
+        emp.flash = Math.max(0, emp.flash - dt * 2.5);
+      } else {
+        emp.state = "idle";
+        emp.flash = Math.max(0, emp.flash - dt * 2.5);
       }
     }
 
@@ -2324,6 +2367,54 @@
     ctx.fillText(p2.aligned ? "P2 ALIGNED" : "P2 (J/L)", p2.bobX, p2.bobY + p2.bobRadius + 14);
   }
 
+  function drawEmpEffect(w, h) {
+    const emp = state.emp;
+    if (emp.state === "idle") return;
+
+    if (emp.state === "warning") {
+      const blink = 0.5 + 0.5 * Math.sin(state.time * 18);
+      ctx.save();
+      ctx.strokeStyle = `rgba(250, 204, 21, ${0.28 + 0.42 * blink})`;
+      ctx.lineWidth = 4;
+      ctx.strokeRect(8, 8, w - 16, h - 16);
+
+      ctx.font = "bold 12px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = `rgba(253, 224, 71, ${0.7 + 0.3 * blink})`;
+      ctx.fillText("⚡ EMP PULSE INCOMING", w * 0.5, state.track.y - 26);
+      ctx.restore();
+      return;
+    }
+
+    // Active EMP electrical discharge across the vault
+    ctx.save();
+    ctx.fillStyle = `rgba(56, 189, 248, ${emp.flash * 0.16})`;
+    ctx.fillRect(0, 0, w, h);
+
+    for (const arc of emp.arcs) {
+      ctx.strokeStyle = `rgba(186, 230, 253, ${0.55 + emp.flash * 0.45})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      const segs = 12;
+      for (let s = 0; s <= segs; s++) {
+        const ax = (s / segs) * w;
+        const jitter =
+          s === 0 || s === segs
+            ? 0
+            : Math.sin(state.time * 42 + arc.seed + s * 3.1) * 18;
+        if (s === 0) ctx.moveTo(ax, arc.y + jitter);
+        else ctx.lineTo(ax, arc.y + jitter);
+      }
+      ctx.stroke();
+    }
+
+    ctx.font = "bold 12px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#e0f2fe";
+    ctx.fillText("⚡ EMP ACTIVE", w * 0.5, state.track.y - 26);
+    ctx.restore();
+  }
+
   function render() {
     const { width: w, height: h } = state;
     const floorY = getFloorY();
@@ -2356,6 +2447,9 @@
     }
 
     drawMistAndSnow();
+    if (state.mode !== GAME_STATES.MENU) {
+      drawEmpEffect(w, h);
+    }
 
     // Frosted transition overlay between Level 1 and Level 2
     if (state.transitionAlpha > 0.01) {
