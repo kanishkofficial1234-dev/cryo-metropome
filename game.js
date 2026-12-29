@@ -10,13 +10,24 @@
   // UI Elements
   const mainMenu = document.getElementById("mainMenu");
   const pauseMenu = document.getElementById("pauseMenu");
+  const levelCompleteMenu = document.getElementById("levelCompleteMenu");
   const hud = document.getElementById("hud");
+  const objectiveBanner = document.getElementById("objectiveBanner");
+  const objectiveTag = document.getElementById("objectiveTag");
+  const objectiveText = document.getElementById("objectiveText");
   const startBtn = document.getElementById("startBtn");
   const pauseBtn = document.getElementById("pauseBtn");
   const menuBtn = document.getElementById("menuBtn");
   const resumeBtn = document.getElementById("resumeBtn");
   const restartBtn = document.getElementById("restartBtn");
   const returnMenuBtn = document.getElementById("returnMenuBtn");
+  const nextLevelBtn = document.getElementById("nextLevelBtn");
+  const replayLevelBtn = document.getElementById("replayLevelBtn");
+  const completeMenuBtn = document.getElementById("completeMenuBtn");
+  const completeTitle = document.getElementById("completeTitle");
+  const completeStats = document.getElementById("completeStats");
+  const levelVal = document.getElementById("levelVal");
+  const valvesVal = document.getElementById("valvesVal");
   const scoreVal = document.getElementById("scoreVal");
   const tempVal = document.getElementById("tempVal");
   const bpmVal = document.getElementById("bpmVal");
@@ -29,10 +40,13 @@
     MENU: "menu",
     PLAYING: "playing",
     PAUSED: "paused",
+    COMPLETE: "complete",
   };
 
   const state = {
     mode: GAME_STATES.MENU,
+    level: 1,
+    requiredValves: 1,
     width: window.innerWidth,
     height: window.innerHeight,
     dpr: Math.min(window.devicePixelRatio || 1, 2),
@@ -119,6 +133,14 @@
       activatedCount: 0,
       cooldown: 0,
     },
+    // Exit Door System
+    exit: {
+      x: 680,
+      y: 420,
+      width: 56,
+      height: 82,
+      unlocked: false,
+    },
   };
 
   // Layout ratios derived from viewport dimensions
@@ -146,6 +168,12 @@
     syncPendulumBob();
     updateFrostValveTargetX();
     initPlatforms();
+    updateExitPosition();
+  }
+
+  function updateExitPosition() {
+    state.exit.x = state.track.right - 22;
+    state.exit.y = getFloorY() - state.exit.height;
   }
 
   function initPlatforms() {
@@ -302,17 +330,28 @@
 
     mainMenu.classList.toggle("hidden", newMode !== GAME_STATES.MENU);
     pauseMenu.classList.toggle("hidden", newMode !== GAME_STATES.PAUSED);
+    levelCompleteMenu.classList.toggle("hidden", newMode !== GAME_STATES.COMPLETE);
     hud.classList.toggle("hidden", newMode === GAME_STATES.MENU);
+    objectiveBanner.classList.toggle("hidden", newMode !== GAME_STATES.PLAYING);
 
     if (newMode === GAME_STATES.PAUSED) {
       pauseTemp.textContent = `${state.vaultTemp.toFixed(0)}°C`;
     }
+    if (newMode === GAME_STATES.COMPLETE) {
+      completeTitle.textContent = `LEVEL ${state.level} COMPLETE`;
+      completeStats.textContent = `Score: ${state.score} · Temp: ${state.vaultTemp.toFixed(0)}°C · Valves: ${state.frostValve.activatedCount}/${state.requiredValves}`;
+      nextLevelBtn.textContent = state.level === 1 ? "CONTINUE TO LEVEL 2" : "PLAY LEVEL 1";
+    }
   }
 
-  function startGame() {
-    state.score = 0;
-    state.vaultTemp = -196;
-    state.bpm = 96;
+  function startLevel(levelNum = 1) {
+    state.level = levelNum;
+    state.requiredValves = levelNum === 1 ? 1 : 3;
+    if (levelNum === 1) {
+      state.score = 0;
+    }
+    state.vaultTemp = levelNum === 1 ? -196 : -202;
+    state.bpm = levelNum === 1 ? 96 : 118;
     state.beatPhase = 0;
     state.pulseFlash = 0;
     state.ripples = [];
@@ -320,7 +359,7 @@
     state.floatingTexts = [];
     state.shakeTime = 0;
 
-    state.player.x = state.width * 0.5;
+    state.player.x = state.track.left + 32;
     state.player.vx = 0;
     state.player.vy = 0;
     state.player.grounded = true;
@@ -331,6 +370,7 @@
     state.platformSyncPhase = 0;
     state.platformSyncActive = false;
     initPlatforms();
+    updateExitPosition();
 
     state.pendulum.pivotX = state.width * 0.5;
     state.pendulum.pivotVx = 0;
@@ -341,7 +381,7 @@
     state.pendulum.hitFlash = 0;
     syncPendulumBob();
 
-    state.frostValve.targetNotch = 2;
+    state.frostValve.targetNotch = levelNum === 1 ? 2 : 1;
     state.frostValve.targetAngle = 0;
     state.frostValve.charge = 0;
     state.frostValve.activationFlash = 0;
@@ -349,8 +389,14 @@
     state.frostValve.cooldown = 0;
     updateFrostValveTargetX();
 
+    state.exit.unlocked = false;
+
     updateHUD();
     setMode(GAME_STATES.PLAYING);
+  }
+
+  function startGame() {
+    startLevel(1);
   }
 
   function spawnSparks(x, y, count = 14) {
@@ -401,9 +447,22 @@
   }
 
   function updateHUD() {
+    levelVal.textContent = String(state.level);
+    valvesVal.textContent = `${state.frostValve.activatedCount}/${state.requiredValves}`;
     scoreVal.textContent = String(state.score);
     tempVal.textContent = `${state.vaultTemp.toFixed(0)}°C`;
     bpmVal.textContent = String(state.bpm);
+
+    if (state.exit.unlocked) {
+      objectiveTag.textContent = "EXIT OPEN";
+      objectiveText.textContent = "Use the moving platforms (W/↑) and reach the EXIT gate on the right!";
+    } else if (state.level === 1) {
+      objectiveTag.textContent = "TUTORIAL";
+      objectiveText.textContent = "Align the pendulum with the Frost-Valve (Q/E or Drag) to unlock the exit.";
+    } else {
+      objectiveTag.textContent = "LEVEL 2";
+      objectiveText.textContent = `Activate ${state.requiredValves - state.frostValve.activatedCount} more Frost-Valve(s) to unseal the exit.`;
+    }
   }
 
   // Event listeners
@@ -411,9 +470,12 @@
   startBtn.addEventListener("click", startGame);
   pauseBtn.addEventListener("click", () => setMode(GAME_STATES.PAUSED));
   resumeBtn.addEventListener("click", () => setMode(GAME_STATES.PLAYING));
-  restartBtn.addEventListener("click", startGame);
+  restartBtn.addEventListener("click", () => startLevel(state.level));
   menuBtn.addEventListener("click", () => setMode(GAME_STATES.MENU));
   returnMenuBtn.addEventListener("click", () => setMode(GAME_STATES.MENU));
+  nextLevelBtn.addEventListener("click", () => startLevel(state.level === 1 ? 2 : 1));
+  replayLevelBtn.addEventListener("click", () => startLevel(state.level));
+  completeMenuBtn.addEventListener("click", () => setMode(GAME_STATES.MENU));
 
   canvas.addEventListener("pointerdown", (event) => {
     if (state.mode !== GAME_STATES.PLAYING) return;
@@ -809,12 +871,35 @@
             alpha: 0.95,
           });
           spawnFloatingText(vx, vy - 56, "VALVE ACTIVATED! +150", "#34d399");
+
+          if (fv.activatedCount >= state.requiredValves && !state.exit.unlocked) {
+            state.exit.unlocked = true;
+            spawnFloatingText(
+              state.exit.x,
+              state.exit.y - 24,
+              "EXIT UNLOCKED!",
+              "#6ee7b7"
+            );
+          }
+
           updateHUD();
           nextFrostValveTarget();
         }
       } else {
         fv.charge = Math.max(0, fv.charge - dt * 0.7);
         fv.wheelAngle += dt * 0.25;
+      }
+
+      // --- Exit Door Reach Check ---
+      if (state.exit.unlocked) {
+        const ex = state.exit;
+        const inExitX = pl.x > ex.x - ex.width * 0.5 && pl.x < ex.x + ex.width * 0.5;
+        const inExitY = pl.y + pl.height * 0.5 >= ex.y && pl.y - pl.height * 0.5 <= ex.y + ex.height;
+        if (inExitX && inExitY) {
+          state.score += 300;
+          updateHUD();
+          setMode(GAME_STATES.COMPLETE);
+        }
       }
     }
   }
@@ -1260,6 +1345,69 @@
     }
   }
 
+  function drawExitGate() {
+    const ex = state.exit;
+    const left = ex.x - ex.width * 0.5;
+    const top = ex.y;
+    const openColor = ex.unlocked ? "#34d399" : "#f87171";
+
+    // Ambient beacon glow
+    const glow = ctx.createRadialGradient(
+      ex.x,
+      top + ex.height * 0.5,
+      10,
+      ex.x,
+      top + ex.height * 0.5,
+      ex.width * 1.6
+    );
+    glow.addColorStop(
+      0,
+      ex.unlocked ? "rgba(52, 211, 153, 0.38)" : "rgba(248, 113, 113, 0.16)"
+    );
+    glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(left - 50, top - 40, ex.width + 100, ex.height + 60);
+
+    // Outer steel doorframe
+    ctx.fillStyle = "#061b2a";
+    ctx.strokeStyle = openColor;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(left, top, ex.width, ex.height, [12, 12, 2, 2]);
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner doorway
+    if (ex.unlocked) {
+      const innerGrad = ctx.createLinearGradient(left, top, left, top + ex.height);
+      innerGrad.addColorStop(0, "rgba(110, 231, 183, 0.8)");
+      innerGrad.addColorStop(1, "rgba(14, 165, 233, 0.45)");
+      ctx.fillStyle = innerGrad;
+      ctx.fillRect(left + 7, top + 8, ex.width - 14, ex.height - 10);
+    } else {
+      // Locked horizontal bars
+      ctx.strokeStyle = "rgba(248, 113, 113, 0.6)";
+      ctx.lineWidth = 3;
+      for (let i = 1; i <= 3; i++) {
+        const by = top + (ex.height / 4) * i;
+        ctx.beginPath();
+        ctx.moveTo(left + 6, by);
+        ctx.lineTo(left + ex.width - 6, by);
+        ctx.stroke();
+      }
+    }
+
+    // Label above door
+    ctx.font = "bold 11px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = openColor;
+    ctx.fillText(
+      ex.unlocked ? "EXIT ►" : `LOCKED ${state.frostValve.activatedCount}/${state.requiredValves}`,
+      ex.x,
+      top - 10
+    );
+  }
+
   function drawPlayer() {
     const pl = state.player;
     const floorY = getFloorY();
@@ -1479,6 +1627,7 @@
 
     if (state.mode !== GAME_STATES.MENU) {
       drawFrostValve();
+      drawExitGate();
       drawPlatforms();
       drawPendulumSystem();
       drawPlayer();
