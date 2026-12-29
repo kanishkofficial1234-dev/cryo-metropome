@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Cryo Metronome — Cryogenic Vault</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="gameCanvas" aria-label="Cryo Metronome game canvas"></canvas>
+
+    <!-- Active Game HUD -->
+    <div id="hud" class="hud hidden">
+      <div class="hud-group">
+        <div class="hud-chip">
+          <span class="label">SCORE</span>
+          <span id="scoreVal" class="value">0</span>
+        </div>
+        <div class="hud-chip">
+          <span class="label">TEMP</span>
+          <span id="tempVal" class="value">-196°C</span>
+        </div>
+        <div class="hud-chip">
+          <span class="label">BPM</span>
+          <span id="bpmVal" class="value">96</span>
+        </div>
+      </div>
+      <div class="hud-group">
+        <button id="pauseBtn" class="hud-btn" type="button">Pause</button>
+        <button id="menuBtn" class="hud-btn" type="button">Menu</button>
+      </div>
+    </div>
+
+    <!-- Main Menu Overlay -->
+    <div id="mainMenu" class="overlay">
+      <div class="menu-card">
+        <div class="badge">SECTOR 07 // SUB-ZERO</div>
+        <h1 class="title">CRYO<br />METRONOME</h1>
+        <p class="subtitle">Stabilize the frozen vault core. Sync with the pulse.</p>
+        <button id="startBtn" class="primary-btn" type="button">START GAME</button>
+        <div class="meta-row">
+          <span>SPACE / CLICK: Pulse</span>
+          <span>ESC: Pause</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pause Overlay -->
+    <div id="pauseMenu" class="overlay hidden">
+      <div class="menu-card compact">
+        <h2 class="title small">PAUSED</h2>
+        <p class="subtitle">Vault containment held at <span id="pauseTemp">-196°C</span>.</p>
+        <div class="btn-stack">
+          <button id="resumeBtn" class="primary-btn" type="button">RESUME</button>
+          <button id="restartBtn" class="secondary-btn" type="button">RESTART</button>
+          <button id="returnMenuBtn" class="secondary-btn" type="button">MAIN MENU</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
