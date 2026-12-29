@@ -240,14 +240,34 @@
 
   function initFrostCracks() {
     const span = state.track.right - state.track.left;
-    const ratios = state.level === 1 ? [0.34, 0.66] : [0.22, 0.5, 0.78];
-    state.frostCracks = ratios.map((r, idx) => ({
-      x: state.track.left + span * r,
-      width: Math.min(118, Math.max(76, span * 0.14)),
+    const patterns =
+      state.level === 1
+        ? [
+            { ratio: 0.34, cycleDuration: 6.0, inactiveEnd: 2.8, warnEnd: 4.2, offset: 0.0 },
+            { ratio: 0.66, cycleDuration: 7.0, inactiveEnd: 3.4, warnEnd: 4.9, offset: 3.2 },
+          ]
+        : state.level === 2
+          ? [
+              { ratio: 0.22, cycleDuration: 5.6, inactiveEnd: 2.4, warnEnd: 3.8, offset: 0.0 },
+              { ratio: 0.5, cycleDuration: 6.6, inactiveEnd: 2.8, warnEnd: 4.2, offset: 2.1 },
+              { ratio: 0.78, cycleDuration: 5.2, inactiveEnd: 2.2, warnEnd: 3.5, offset: 3.9 },
+            ]
+          : [
+              { ratio: 0.18, cycleDuration: 4.8, inactiveEnd: 2.0, warnEnd: 3.2, offset: 0.0 },
+              { ratio: 0.4, cycleDuration: 5.8, inactiveEnd: 2.4, warnEnd: 3.7, offset: 1.8 },
+              { ratio: 0.62, cycleDuration: 4.5, inactiveEnd: 1.8, warnEnd: 3.0, offset: 3.1 },
+              { ratio: 0.82, cycleDuration: 5.4, inactiveEnd: 2.2, warnEnd: 3.5, offset: 0.9 },
+            ];
+
+    state.frostCracks = patterns.map((cfg, idx) => ({
+      x: state.track.left + span * cfg.ratio,
+      width: Math.min(114, Math.max(70, span * 0.13)),
       seed: idx * 1.7 + 0.4,
-      cycleDuration: 6.0,
-      cycleOffset: idx * 2.0,
-      timer: (idx * 2.0) % 6.0,
+      cycleDuration: cfg.cycleDuration,
+      inactiveEnd: cfg.inactiveEnd,
+      warnEnd: cfg.warnEnd,
+      cycleOffset: cfg.offset,
+      timer: cfg.offset % cfg.cycleDuration,
       state: "inactive", // "inactive" | "warning" | "active"
       branches: Array.from({ length: 5 }, (_, b) => ({
         angle: -0.9 + (b / 4) * 1.8,
@@ -915,12 +935,12 @@
         }
       }
 
-      // Predictable timed frost-fracture hazard cycles
+      // Predictable timed frost-fracture hazard cycles (distinct pattern per zone)
       for (const zone of state.frostCracks) {
         zone.timer = (zone.timer + dt) % zone.cycleDuration;
-        if (zone.timer < 2.8) {
+        if (zone.timer < zone.inactiveEnd) {
           zone.state = "inactive";
-        } else if (zone.timer < 4.2) {
+        } else if (zone.timer < zone.warnEnd) {
           zone.state = "warning";
         } else {
           zone.state = "active";
@@ -1621,7 +1641,8 @@
         ctx.lineWidth = 2.4;
       } else if (isWarning) {
         const blink = 0.5 + 0.5 * Math.sin(state.time * 16 + zone.seed);
-        const warnProgress = (zone.timer - 2.8) / 1.4;
+        const warnProgress =
+          (zone.timer - zone.inactiveEnd) / Math.max(0.1, zone.warnEnd - zone.inactiveEnd);
 
         // Pulsing amber warning glow
         const warnGrad = ctx.createRadialGradient(
@@ -1674,6 +1695,16 @@
       }
       ctx.stroke();
       ctx.restore();
+
+      // Overhead warning badge to help players plan safe movement
+      if (isActive || isWarning) {
+        ctx.save();
+        ctx.font = "bold 10px system-ui, -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillStyle = isActive ? "#fca5a5" : "#fde047";
+        ctx.fillText(isActive ? "DANGER!" : "WARN ▲", zone.x, floorY - (isActive ? 26 : 12));
+        ctx.restore();
+      }
     }
   }
 
