@@ -11,6 +11,10 @@
   const mainMenu = document.getElementById("mainMenu");
   const pauseMenu = document.getElementById("pauseMenu");
   const levelCompleteMenu = document.getElementById("levelCompleteMenu");
+  const gameOverMenu = document.getElementById("gameOverMenu");
+  const gameOverStats = document.getElementById("gameOverStats");
+  const retryFailBtn = document.getElementById("retryFailBtn");
+  const failMenuBtn = document.getElementById("failMenuBtn");
   const hud = document.getElementById("hud");
   const objectiveBanner = document.getElementById("objectiveBanner");
   const objectiveTag = document.getElementById("objectiveTag");
@@ -41,6 +45,7 @@
     PLAYING: "playing",
     PAUSED: "paused",
     COMPLETE: "complete",
+    GAMEOVER: "gameover",
   };
 
   const state = {
@@ -502,8 +507,13 @@
     mainMenu.classList.toggle("hidden", newMode !== GAME_STATES.MENU);
     pauseMenu.classList.toggle("hidden", newMode !== GAME_STATES.PAUSED);
     levelCompleteMenu.classList.toggle("hidden", newMode !== GAME_STATES.COMPLETE);
+    gameOverMenu.classList.toggle("hidden", newMode !== GAME_STATES.GAMEOVER);
     hud.classList.toggle("hidden", newMode === GAME_STATES.MENU);
     objectiveBanner.classList.toggle("hidden", newMode !== GAME_STATES.PLAYING);
+
+    if (newMode === GAME_STATES.GAMEOVER) {
+      gameOverStats.textContent = `Level ${state.level} · Score: ${state.score} · Active frost fracture breach!`;
+    }
 
     if (newMode === GAME_STATES.PAUSED) {
       pauseTemp.textContent = `${state.vaultTemp.toFixed(0)}°C`;
@@ -695,6 +705,8 @@
   });
   replayLevelBtn.addEventListener("click", () => startLevel(state.level));
   completeMenuBtn.addEventListener("click", () => setMode(GAME_STATES.MENU));
+  retryFailBtn.addEventListener("click", () => startLevel(state.level));
+  failMenuBtn.addEventListener("click", () => setMode(GAME_STATES.MENU));
 
   canvas.addEventListener("pointerdown", (event) => {
     if (state.mode !== GAME_STATES.PLAYING) return;
@@ -1022,6 +1034,21 @@
         pl.grounded = true;
         pl.onPlatformId = null;
         landed = true;
+
+        // Check active frost fracture collision ONLY when standing on the floor
+        for (const zone of state.frostCracks) {
+          if (zone.state !== "active") continue;
+          const halfW = zone.width * 0.5;
+          if (pl.x + pl.radius * 0.5 > zone.x - halfW && pl.x - pl.radius * 0.5 < zone.x + halfW) {
+            pl.hitFlash = 1;
+            state.shakeTime = 0.28;
+            state.shakeMagnitude = 8;
+            spawnSparks(pl.x, floorY - 8, 28);
+            spawnFloatingText(pl.x, pl.y - 36, "FRACTURE BREACH!", "#f87171");
+            setMode(GAME_STATES.GAMEOVER);
+            break;
+          }
+        }
       }
 
       // If walking off the edge of a platform, start falling
