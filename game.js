@@ -328,6 +328,98 @@
     const platW = Math.min(148, Math.max(96, span * 0.19));
     const platH = 16;
 
+    if (state.level === 5) {
+      // Final Cryogenic Chamber: three interconnected platform lanes
+      state.platforms = [
+        {
+          id: "v5-l1-a",
+          lane: 1,
+          width: platW * 0.9,
+          height: platH,
+          baseX: state.track.left + span * 0.14,
+          baseY: floorY - 72,
+          x: state.track.left + span * 0.14,
+          y: floorY - 72,
+          prevX: state.track.left + span * 0.14,
+          prevY: floorY - 72,
+          dx: 0,
+          dy: 0,
+          ampX: Math.min(44, span * 0.06),
+          ampY: 0,
+          phaseOffset: 0,
+        },
+        {
+          id: "v5-l1-b",
+          lane: 1,
+          width: platW * 0.88,
+          height: platH,
+          baseX: state.track.left + span * 0.34,
+          baseY: floorY - 126,
+          x: state.track.left + span * 0.34,
+          y: floorY - 126,
+          prevX: state.track.left + span * 0.34,
+          prevY: floorY - 126,
+          dx: 0,
+          dy: 0,
+          ampX: 0,
+          ampY: 46,
+          phaseOffset: Math.PI * 0.4,
+        },
+        {
+          id: "v5-l3-center",
+          lane: 3,
+          width: platW * 1.15,
+          height: platH,
+          baseX: state.track.left + span * 0.54,
+          baseY: floorY - 164,
+          x: state.track.left + span * 0.54,
+          y: floorY - 164,
+          prevX: state.track.left + span * 0.54,
+          prevY: floorY - 164,
+          dx: 0,
+          dy: 0,
+          ampX: Math.min(68, span * 0.09),
+          ampY: 20,
+          phaseOffset: Math.PI * 0.8,
+        },
+        {
+          id: "v5-l2-bridge",
+          lane: 2,
+          width: platW * 0.92,
+          height: platH,
+          baseX: state.track.left + span * 0.74,
+          baseY: floorY - 196,
+          x: state.track.left + span * 0.74,
+          y: floorY - 196,
+          prevX: state.track.left + span * 0.74,
+          prevY: floorY - 196,
+          dx: 0,
+          dy: 0,
+          ampX: Math.min(48, span * 0.06),
+          ampY: 32,
+          phaseOffset: Math.PI * 1.2,
+        },
+        {
+          id: "v5-exit-ledge",
+          lane: 2,
+          width: 112,
+          height: platH,
+          baseX: state.track.right - 28,
+          baseY: floorY - 210,
+          x: state.track.right - 28,
+          y: floorY - 210,
+          prevX: state.track.right - 28,
+          prevY: floorY - 210,
+          dx: 0,
+          dy: 0,
+          ampX: 0,
+          ampY: 0,
+          phaseOffset: 0,
+        },
+      ];
+      return;
+    }
+
     if (state.level === 2) {
       // Second vault: stepped zig-zag ascent to the elevated Exit Gate
       state.platforms = [
@@ -1488,6 +1580,56 @@
     ctx.fillRect(0, 0, w, h);
   }
 
+  function drawFinalEnergyCore(w, h, floorY) {
+    const cx = w * 0.5;
+    const cy = floorY * 0.52;
+    const beat = 1 + Math.pow(1 - state.beatPhase, 3) * 0.16;
+    const coreR = Math.min(54, w * 0.065) * beat;
+
+    // Outer chamber energy halo
+    const halo = ctx.createRadialGradient(cx, cy, coreR * 0.3, cx, cy, coreR * 3.4);
+    halo.addColorStop(0, "rgba(103, 232, 249, 0.42)");
+    halo.addColorStop(0.45, "rgba(56, 189, 248, 0.16)");
+    halo.addColorStop(1, "rgba(14, 165, 233, 0)");
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(cx, cy, coreR * 3.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Vertical cryo conduit column connecting ceiling to floor
+    const colW = Math.max(22, coreR * 0.55);
+    ctx.fillStyle = "rgba(56, 189, 248, 0.16)";
+    ctx.fillRect(cx - colW * 0.5, h * 0.08, colW, floorY - h * 0.08);
+    ctx.strokeStyle = "rgba(165, 243, 252, 0.38)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - colW * 0.5, h * 0.08, colW, floorY - h * 0.08);
+
+    // Orbital containment rings
+    ctx.save();
+    ctx.translate(cx, cy);
+    for (let i = 0; i < 2; i++) {
+      ctx.save();
+      ctx.rotate(state.time * (i === 0 ? 0.9 : -0.7) + i * 0.8);
+      ctx.strokeStyle = i === 0 ? "rgba(165, 243, 252, 0.72)" : "rgba(196, 181, 253, 0.58)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, coreR * (1.35 + i * 0.32), coreR * 0.55, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Glowing core sphere
+    const coreGrad = ctx.createRadialGradient(-8, -8, 4, 0, 0, coreR * 0.85);
+    coreGrad.addColorStop(0, "#ffffff");
+    coreGrad.addColorStop(0.5, "#67e8f9");
+    coreGrad.addColorStop(1, "#0284c7");
+    ctx.fillStyle = coreGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, coreR * 0.78, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   function drawVault2Machinery(w, h, floorY) {
     // Diagonal volumetric spotlight shafts from ceiling vents
     const beamOffsets = [0.22, 0.52, 0.8];
@@ -2550,10 +2692,13 @@
 
     drawBackgroundGradient(w, h);
     drawVaultArchitecture(w, h, floorY);
-    if (state.level === 2) {
+    if (state.level >= 2) {
       drawVault2Machinery(w, h, floorY);
     } else {
       drawCryoPods(w, h, floorY);
+    }
+    if (state.level === 5) {
+      drawFinalEnergyCore(w, h, floorY);
     }
     drawIceFloor(w, h, floorY);
     drawIcicles(h);
